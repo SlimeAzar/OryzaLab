@@ -1,0 +1,32 @@
+[package]
+name = "editor_sav_boundless"
+version = "0.1.0"
+edition = "2021"
+description = "Editor de partidas (.sav) para Pokémon Boundless Black 2"
+publish = false
+
+[lib]
+name = "boundless"
+path = "src/lib.rs"
+
+# Editor con interfaz gráfica
+[[bin]]
+name = "EditorSavBoundless"
+path = "src/main.rs"
+
+# Herramienta de consola para comprobar un .sav (volcado y prueba de ida y vuelta)
+[[bin]]
+name = "volcar_sav"
+path = "src/bin/volcar_sav.rs"
+
+[dependencies]
+eframe = "0.37"
+rfd = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true

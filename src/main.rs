@@ -1,0 +1,23 @@
+// En la versión final no se abre ventana de consola
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod app;
+mod editor;
+mod mochila;
+mod widgets;
+
+fn main() -> eframe::Result<()> {
+    let ruta_inicial = std::env::args().nth(1);
+    let opciones = eframe::NativeOptions {
+        viewport: eframe::egui::ViewportBuilder::default()
+            .with_title("Editor de partidas · Pokémon Boundless Black 2")
+            .with_inner_size([1280.0, 820.0])
+            .with_min_inner_size([980.0, 640.0]),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "EditorSavBoundless",
+        opciones,
+        Box::new(move |cc| Ok(Box::new(app::App::new(cc, ruta_inicial)))),
+    )
+}
