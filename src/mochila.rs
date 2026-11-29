@@ -49,14 +49,14 @@ pub fn anadir(sav: &mut Sav, datos: &Datos, idioma: Idioma, objeto: u16, cantida
 pub fn mostrar(ui: &mut egui::Ui, sav: &mut Sav, datos: &Datos, idioma: Idioma, est: &mut EstadoMochila, mensaje: &mut Option<String>) {
     let n = datos.n(idioma);
     // Añadir rápido
-    tarjeta(ui, |ui| {
+    marco(ui, |ui| {
         ui.set_width(ui.available_width());
         titulo_seccion(ui, "Añadir objeto");
         ui.horizontal_wrapped(|ui| {
             combo_busqueda(ui, "nuevo_obj", &mut est.nuevo_objeto, &n.objetos, 240.0, &|i| i > 0 && !n.objetos[i].starts_with('?'));
             ui.label(RichText::new("Cantidad").color(TEXTO_SUAVE));
             ui.add(egui::DragValue::new(&mut est.nueva_cantidad).range(1..=999));
-            if ui.button(RichText::new("＋ Añadir").strong()).clicked() && est.nuevo_objeto != 0 {
+            if boton(ui, Glifo::Mas, "Añadir").clicked() && est.nuevo_objeto != 0 {
                 *mensaje = Some(anadir(sav, datos, idioma, est.nuevo_objeto, est.nueva_cantidad));
             }
         });
@@ -120,7 +120,7 @@ pub fn mostrar(ui: &mut egui::Ui, sav: &mut Sav, datos: &Datos, idioma: Idioma, 
                 }
                 if r.objeto != 0 {
                     ui.add(egui::DragValue::new(&mut r.cantidad).range(0..=999).prefix("x"));
-                    if ui.small_button("🗑").on_hover_text("Quitar").clicked() {
+                    if boton(ui, Glifo::Papelera, "").on_hover_text("Quitar").clicked() {
                         borrar = Some(k);
                     }
                 } else {

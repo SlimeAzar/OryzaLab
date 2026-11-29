@@ -39,6 +39,9 @@ pub struct Personal {
     pub fi: u16,
     /// Número de formas
     pub fc: u8,
+    /// Desplazamiento de los iconos de las formas
+    #[serde(default)]
+    pub fs: u16,
 }
 
 #[derive(Deserialize, Clone, Copy, Debug)]
@@ -58,6 +61,8 @@ struct Bruto {
     bolsillo: Vec<u8>,
     exp: Vec<Vec<u32>>,
     iconos: usize,
+    #[serde(default)]
+    paletas: Vec<u8>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -75,6 +80,8 @@ pub struct Datos {
     pub bolsillo: Vec<u8>,
     pub exp: Vec<Vec<u32>>,
     pub n_iconos: usize,
+    /// Paleta (0-2) de cada icono, si se conoce
+    pub paletas: Vec<u8>,
 }
 
 impl Datos {
@@ -95,6 +102,7 @@ impl Datos {
             bolsillo: b.bolsillo,
             exp: b.exp,
             n_iconos: b.iconos,
+            paletas: b.paletas,
         }
     }
 
@@ -154,9 +162,33 @@ impl Datos {
         self.movs.get(id as usize).copied()
     }
 
-    /// Píxeles del icono (32x32, 4 bits) de una especie, si existe.
-    pub fn icono(&self, especie: u16) -> Option<&'static [u8]> {
-        let i = especie as usize;
+    /// Número de icono (a/0/0/7) de una especie y forma.
+    /// Hasta la especie 684 coincide con el número de especie; luego vienen
+    /// los iconos de las formas originales (desde el 685) y, a partir de
+    /// Froakie (710), las especies nuevas de Boundless con 41 de desfase.
+    pub fn indice_icono(&self, especie: u16, forma: u8) -> Option<usize> {
+        let s = especie as usize;
+        let base = match s {
+            1..=684 => s,
+            710.. => s + 41,
+            _ => return None,
+        };
+        if forma > 0 {
+            if s == 201 {
+                return Some(685 + forma as usize - 1);
+            }
+            if let Some(Some(p)) = self.personal.get(s) {
+                if p.fs != 0 && forma < p.fc {
+                    return Some(685 + p.fs as usize + forma as usize - 1);
+                }
+            }
+        }
+        Some(base)
+    }
+
+    /// Píxeles del icono (32x32, 4 bits) de un número de icono, si existe.
+    pub fn icono(&self, indice: usize) -> Option<&'static [u8]> {
+        let i = indice;
         if i == 0 || i >= self.n_iconos {
             return None;
         }
@@ -166,6 +198,10 @@ impl Datos {
         } else {
             Some(s)
         }
+    }
+
+    pub fn paleta_icono(&self, indice: usize) -> Option<u8> {
+        self.paletas.get(indice).copied().filter(|&p| p < 3)
     }
 
     pub fn bolsillo_de(&self, objeto: u16) -> u8 {

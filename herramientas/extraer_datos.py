@@ -144,6 +144,7 @@ def especies(rom):
             'h': hab,                          # habilidades 1, 2 y oculta
             'fi': struct.unpack_from('<H', e, 0x1C)[0],   # índice de formas
             'fc': e[0x20],                     # número de formas
+            'fs': struct.unpack_from('<H', e, 0x1E)[0],   # icono de formas (685 + fs + forma - 1)
         })
     return out
 

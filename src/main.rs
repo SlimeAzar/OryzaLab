@@ -12,7 +12,8 @@ fn main() -> eframe::Result<()> {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Editor de partidas · Pokémon Boundless Black 2")
             .with_inner_size([1280.0, 820.0])
-            .with_min_inner_size([980.0, 640.0]),
+            .with_min_inner_size([980.0, 640.0])
+            .with_drag_and_drop(true),
         ..Default::default()
     };
     eframe::run_native(

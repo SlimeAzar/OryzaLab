@@ -1,63 +1,78 @@
-//! Piezas de interfaz reutilizables: tema, combos con búsqueda, iconos...
+//! Piezas de interfaz reutilizables: tema azul oscuro, glifos dibujados
+//! (sin emojis), combos con búsqueda e iconos de Pokémon.
 
 use boundless::datos::Datos;
-use eframe::egui::{self, Color32, CornerRadius, RichText, Stroke, TextureHandle, Vec2};
+use eframe::egui::{self, pos2, vec2, Color32, CornerRadius, Pos2, Rect, Response, RichText, Sense, Shape, Stroke, TextureHandle, Vec2};
 use std::collections::HashMap;
 
-pub const ACENTO: Color32 = Color32::from_rgb(124, 108, 255);
-pub const ACENTO_SUAVE: Color32 = Color32::from_rgb(52, 47, 92);
-pub const FONDO: Color32 = Color32::from_rgb(18, 19, 26);
-pub const PANEL: Color32 = Color32::from_rgb(25, 27, 36);
-pub const TARJETA: Color32 = Color32::from_rgb(33, 36, 48);
-pub const TARJETA_HOVER: Color32 = Color32::from_rgb(42, 46, 61);
-pub const TEXTO_SUAVE: Color32 = Color32::from_rgb(150, 156, 178);
-pub const OK: Color32 = Color32::from_rgb(92, 214, 150);
-pub const AVISO: Color32 = Color32::from_rgb(255, 196, 92);
-pub const ERROR: Color32 = Color32::from_rgb(255, 110, 120);
-pub const ORO: Color32 = Color32::from_rgb(255, 214, 90);
+// Paleta: todo en la misma gama de azules
+pub const FONDO: Color32 = Color32::from_rgb(13, 20, 34);
+pub const PANEL: Color32 = Color32::from_rgb(18, 27, 45);
+pub const TARJETA: Color32 = Color32::from_rgb(25, 37, 60);
+pub const TARJETA_HOVER: Color32 = Color32::from_rgb(33, 49, 78);
+pub const BORDE: Color32 = Color32::from_rgb(42, 60, 92);
+pub const ACENTO: Color32 = Color32::from_rgb(98, 148, 230);
+pub const ACENTO_SUAVE: Color32 = Color32::from_rgb(36, 60, 102);
+pub const TEXTO: Color32 = Color32::from_rgb(214, 224, 240);
+pub const TEXTO_SUAVE: Color32 = Color32::from_rgb(140, 160, 192);
+pub const GLIFO: Color32 = Color32::from_rgb(176, 192, 218);
+pub const OK: Color32 = Color32::from_rgb(120, 200, 170);
+pub const AVISO: Color32 = Color32::from_rgb(232, 196, 120);
+pub const ERROR: Color32 = Color32::from_rgb(236, 120, 130);
+pub const ORO: Color32 = Color32::from_rgb(240, 208, 110);
+pub const AZUL_MACHO: Color32 = Color32::from_rgb(110, 160, 245);
+pub const ROSA_HEMBRA: Color32 = Color32::from_rgb(240, 130, 170);
 
 pub fn aplicar_tema(ctx: &egui::Context) {
     ctx.set_theme(egui::Theme::Dark);
     let mut v = egui::Visuals::dark();
+    v.override_text_color = Some(TEXTO);
     v.panel_fill = PANEL;
-    v.window_fill = TARJETA;
+    v.window_fill = PANEL;
     v.extreme_bg_color = FONDO;
-    v.faint_bg_color = Color32::from_rgb(29, 31, 42);
+    v.faint_bg_color = Color32::from_rgb(21, 32, 53);
     v.code_bg_color = FONDO;
     v.selection.bg_fill = ACENTO_SUAVE;
     v.selection.stroke = Stroke::new(1.0, ACENTO);
     v.hyperlink_color = ACENTO;
-    v.window_stroke = Stroke::new(1.0, Color32::from_rgb(50, 54, 72));
-    let r = CornerRadius::same(8);
-    v.window_corner_radius = CornerRadius::same(12);
-    v.menu_corner_radius = r;
+    v.window_stroke = Stroke::new(1.0, BORDE);
+    v.window_corner_radius = CornerRadius::same(10);
+    v.menu_corner_radius = CornerRadius::same(6);
+    let r = CornerRadius::same(5);
     for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
         w.corner_radius = r;
+        w.fg_stroke = Stroke::new(1.0, TEXTO);
     }
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(44, 48, 64));
+    v.widgets.noninteractive.bg_fill = PANEL;
+    v.widgets.noninteractive.weak_bg_fill = PANEL;
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDE);
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXTO_SUAVE);
     v.widgets.inactive.bg_fill = TARJETA;
     v.widgets.inactive.weak_bg_fill = TARJETA;
-    v.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(52, 56, 74));
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDE);
+    v.widgets.inactive.fg_stroke = Stroke::new(1.0, GLIFO);
     v.widgets.hovered.bg_fill = TARJETA_HOVER;
     v.widgets.hovered.weak_bg_fill = TARJETA_HOVER;
     v.widgets.hovered.bg_stroke = Stroke::new(1.0, ACENTO);
     v.widgets.active.bg_fill = ACENTO_SUAVE;
     v.widgets.active.weak_bg_fill = ACENTO_SUAVE;
+    v.widgets.active.bg_stroke = Stroke::new(1.0, ACENTO);
+    v.widgets.open.bg_fill = ACENTO_SUAVE;
     v.widgets.open.weak_bg_fill = ACENTO_SUAVE;
     ctx.set_visuals_of(egui::Theme::Dark, v);
     ctx.all_styles_mut(|s| {
-        s.spacing.item_spacing = Vec2::new(8.0, 7.0);
-        s.spacing.button_padding = Vec2::new(10.0, 5.0);
-        s.spacing.interact_size.y = 26.0;
+        s.spacing.item_spacing = Vec2::new(8.0, 6.0);
+        s.spacing.button_padding = Vec2::new(10.0, 4.0);
+        s.spacing.interact_size.y = 24.0;
         use egui::{FontFamily::Proportional, FontId, TextStyle};
-        s.text_styles.insert(TextStyle::Body, FontId::new(14.5, Proportional));
-        s.text_styles.insert(TextStyle::Button, FontId::new(14.5, Proportional));
+        s.text_styles.insert(TextStyle::Body, FontId::new(14.0, Proportional));
+        s.text_styles.insert(TextStyle::Button, FontId::new(14.0, Proportional));
         s.text_styles.insert(TextStyle::Small, FontId::new(11.5, Proportional));
-        s.text_styles.insert(TextStyle::Heading, FontId::new(22.0, Proportional));
+        s.text_styles.insert(TextStyle::Heading, FontId::new(19.0, Proportional));
     });
 }
 
-/// Colores de los 18 tipos (orden del juego).
+/// Colores de los 18 tipos (orden del juego), algo apagados para el tema.
 pub fn color_tipo(t: u8) -> Color32 {
     const C: [(u8, u8, u8); 18] = [
         (168, 167, 122), (194, 46, 40), (169, 143, 243), (163, 62, 161), (226, 191, 101), (182, 161, 54),
@@ -71,27 +86,182 @@ pub fn color_tipo(t: u8) -> Color32 {
 pub fn insignia_tipo(ui: &mut egui::Ui, nombre: &str, t: u8) {
     let c = color_tipo(t);
     egui::Frame::new()
-        .fill(c)
-        .corner_radius(CornerRadius::same(10))
-        .inner_margin(egui::Margin::symmetric(8, 2))
+        .fill(c.gamma_multiply(0.85))
+        .corner_radius(CornerRadius::same(4))
+        .inner_margin(egui::Margin::symmetric(6, 1))
         .show(ui, |ui| {
-            ui.label(RichText::new(nombre.to_uppercase()).color(Color32::from_rgb(20, 20, 26)).strong().size(11.0));
+            ui.label(RichText::new(nombre.to_uppercase()).color(Color32::from_rgb(14, 18, 28)).strong().size(10.5));
         });
 }
 
-pub fn titulo_seccion(ui: &mut egui::Ui, t: &str) {
-    ui.add_space(4.0);
-    ui.label(RichText::new(t.to_uppercase()).size(11.5).strong().color(TEXTO_SUAVE));
+/// Etiqueta alineada a la derecha, como en PKHeX.
+pub fn etiqueta(ui: &mut egui::Ui, t: &str) {
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.label(RichText::new(t).color(TEXTO_SUAVE));
+    });
 }
 
-pub fn tarjeta<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+pub fn titulo_seccion(ui: &mut egui::Ui, t: &str) {
+    ui.label(RichText::new(t).size(12.0).strong().color(TEXTO_SUAVE));
+}
+
+pub fn marco<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     egui::Frame::new()
-        .fill(TARJETA)
-        .corner_radius(CornerRadius::same(12))
-        .inner_margin(egui::Margin::same(14))
-        .stroke(Stroke::new(1.0, Color32::from_rgb(42, 46, 62)))
+        .fill(TARJETA.gamma_multiply(0.7))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(egui::Margin::same(10))
+        .stroke(Stroke::new(1.0, BORDE))
         .show(ui, add)
         .inner
+}
+
+// ----------------------------------------------------------------------
+// Glifos vectoriales (sustituyen a los emojis)
+// ----------------------------------------------------------------------
+#[derive(Clone, Copy, PartialEq)]
+pub enum Glifo {
+    Izquierda,
+    Derecha,
+    Estrella,
+    Macho,
+    Hembra,
+    Abrir,
+    Guardar,
+    Papelera,
+    Copiar,
+    Deshacer,
+    Dados,
+    Buscar,
+    Mas,
+    Mochila,
+}
+
+pub fn estrella(p: &egui::Painter, c: Pos2, r: f32, color: Color32) {
+    let mut pts = Vec::with_capacity(10);
+    for i in 0..10 {
+        let a = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::PI / 5.0;
+        let rr = if i % 2 == 0 { r } else { r * 0.45 };
+        pts.push(c + vec2(a.cos(), a.sin()) * rr);
+    }
+    // Se pinta como abanico de triángulos (la estrella no es convexa)
+    for i in 0..10 {
+        p.add(Shape::convex_polygon(vec![c, pts[i], pts[(i + 1) % 10]], color, Stroke::NONE));
+    }
+}
+
+pub fn pintar_glifo(p: &egui::Painter, rect: Rect, g: Glifo, color: Color32) {
+    let c = rect.center();
+    let s = rect.width().min(rect.height()) / 2.0;
+    let st = Stroke::new(1.6, color);
+    match g {
+        Glifo::Izquierda => {
+            p.add(Shape::convex_polygon(vec![c + vec2(-s * 0.5, 0.0), c + vec2(s * 0.4, -s * 0.6), c + vec2(s * 0.4, s * 0.6)], color, Stroke::NONE));
+        }
+        Glifo::Derecha => {
+            p.add(Shape::convex_polygon(vec![c + vec2(s * 0.5, 0.0), c + vec2(-s * 0.4, s * 0.6), c + vec2(-s * 0.4, -s * 0.6)], color, Stroke::NONE));
+        }
+        Glifo::Estrella => estrella(p, c, s * 0.9, color),
+        Glifo::Macho => {
+            let o = c + vec2(-s * 0.2, s * 0.2);
+            p.circle_stroke(o, s * 0.45, st);
+            let a = c + vec2(s * 0.12, -s * 0.12);
+            let b = c + vec2(s * 0.7, -s * 0.7);
+            p.line_segment([a, b], st);
+            p.line_segment([b, b + vec2(-s * 0.4, 0.0)], st);
+            p.line_segment([b, b + vec2(0.0, s * 0.4)], st);
+        }
+        Glifo::Hembra => {
+            let o = c + vec2(0.0, -s * 0.25);
+            p.circle_stroke(o, s * 0.42, st);
+            p.line_segment([o + vec2(0.0, s * 0.42), c + vec2(0.0, s * 0.85)], st);
+            p.line_segment([c + vec2(-s * 0.3, s * 0.55), c + vec2(s * 0.3, s * 0.55)], st);
+        }
+        Glifo::Abrir => {
+            let r = Rect::from_center_size(c + vec2(0.0, s * 0.1), vec2(s * 1.5, s * 1.1));
+            p.rect_stroke(r, CornerRadius::same(2), st, egui::StrokeKind::Middle);
+            p.line_segment([r.left_top() + vec2(0.0, 0.0), r.left_top() + vec2(s * 0.5, -s * 0.3)], st);
+            p.line_segment([r.left_top() + vec2(s * 0.5, -s * 0.3), r.left_top() + vec2(s * 0.8, 0.0)], st);
+        }
+        Glifo::Guardar => {
+            let r = Rect::from_center_size(c, vec2(s * 1.4, s * 1.4));
+            p.rect_stroke(r, CornerRadius::same(2), st, egui::StrokeKind::Middle);
+            p.rect_filled(Rect::from_min_size(r.left_top() + vec2(s * 0.35, 0.0), vec2(s * 0.7, s * 0.45)), CornerRadius::ZERO, color);
+            p.rect_stroke(Rect::from_min_size(r.left_top() + vec2(s * 0.25, s * 0.75), vec2(s * 0.9, s * 0.5)), CornerRadius::ZERO, st, egui::StrokeKind::Middle);
+        }
+        Glifo::Papelera => {
+            let r = Rect::from_center_size(c + vec2(0.0, s * 0.15), vec2(s * 1.0, s * 1.2));
+            p.rect_stroke(r, CornerRadius::same(2), st, egui::StrokeKind::Middle);
+            p.line_segment([c + vec2(-s * 0.7, -s * 0.55), c + vec2(s * 0.7, -s * 0.55)], st);
+            p.line_segment([c + vec2(-s * 0.2, -s * 0.75), c + vec2(s * 0.2, -s * 0.75)], st);
+        }
+        Glifo::Copiar => {
+            p.rect_stroke(Rect::from_center_size(c + vec2(-s * 0.2, -s * 0.2), vec2(s, s * 1.1)), CornerRadius::same(2), st, egui::StrokeKind::Middle);
+            p.rect_stroke(Rect::from_center_size(c + vec2(s * 0.25, s * 0.25), vec2(s, s * 1.1)), CornerRadius::same(2), st, egui::StrokeKind::Middle);
+        }
+        Glifo::Deshacer => {
+            let pts: Vec<Pos2> = (0..=12)
+                .map(|i| {
+                    let a = std::f32::consts::PI * (0.15 + 1.1 * i as f32 / 12.0);
+                    c + vec2(-a.cos(), -a.sin()) * s * 0.65 + vec2(0.0, s * 0.2)
+                })
+                .collect();
+            let fin = pts[0];
+            p.add(Shape::line(pts, st));
+            p.add(Shape::convex_polygon(vec![fin + vec2(-s * 0.35, -s * 0.1), fin + vec2(s * 0.2, -s * 0.35), fin + vec2(s * 0.1, s * 0.25)], color, Stroke::NONE));
+        }
+        Glifo::Dados => {
+            let r = Rect::from_center_size(c, vec2(s * 1.4, s * 1.4));
+            p.rect_stroke(r, CornerRadius::same(3), st, egui::StrokeKind::Middle);
+            for d in [vec2(-0.35, -0.35), vec2(0.35, 0.35), vec2(0.0, 0.0)] {
+                p.circle_filled(c + d * s, s * 0.13, color);
+            }
+        }
+        Glifo::Buscar => {
+            p.circle_stroke(c + vec2(-s * 0.15, -s * 0.15), s * 0.5, st);
+            p.line_segment([c + vec2(s * 0.22, s * 0.22), c + vec2(s * 0.7, s * 0.7)], Stroke::new(2.2, color));
+        }
+        Glifo::Mas => {
+            p.line_segment([c + vec2(-s * 0.6, 0.0), c + vec2(s * 0.6, 0.0)], Stroke::new(2.0, color));
+            p.line_segment([c + vec2(0.0, -s * 0.6), c + vec2(0.0, s * 0.6)], Stroke::new(2.0, color));
+        }
+        Glifo::Mochila => {
+            let r = Rect::from_center_size(c + vec2(0.0, s * 0.15), vec2(s * 1.3, s * 1.3));
+            p.rect_stroke(r, CornerRadius::same(4), st, egui::StrokeKind::Middle);
+            p.line_segment([r.center_top() + vec2(-s * 0.3, 0.0), r.center_top() + vec2(-s * 0.3, -s * 0.3)], st);
+            p.line_segment([r.center_top() + vec2(s * 0.3, 0.0), r.center_top() + vec2(s * 0.3, -s * 0.3)], st);
+            p.line_segment([r.center_top() + vec2(-s * 0.3, -s * 0.3), r.center_top() + vec2(s * 0.3, -s * 0.3)], st);
+            p.line_segment([r.left_center(), r.right_center()], st);
+        }
+    }
+}
+
+/// Glifo suelto del tamaño del texto.
+pub fn glifo(ui: &mut egui::Ui, g: Glifo, tam: f32, color: Color32) -> Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(tam), Sense::hover());
+    pintar_glifo(ui.painter(), rect, g, color);
+    resp
+}
+
+/// Botón con glifo dibujado y texto opcional.
+pub fn boton(ui: &mut egui::Ui, g: Glifo, texto: &str) -> Response {
+    boton_color(ui, g, texto, GLIFO)
+}
+
+pub fn boton_color(ui: &mut egui::Ui, g: Glifo, texto: &str, color: Color32) -> Response {
+    let font = egui::FontId::proportional(14.0);
+    let galley = ui.painter().layout_no_wrap(texto.to_owned(), font, color);
+    let gl = 14.0;
+    let pad = vec2(9.0, 4.0);
+    let ancho = pad.x * 2.0 + gl + if texto.is_empty() { 0.0 } else { 6.0 + galley.size().x };
+    let (rect, resp) = ui.allocate_exact_size(vec2(ancho, 26.0), Sense::click());
+    let vis = ui.style().interact(&resp);
+    ui.painter().rect(rect, CornerRadius::same(5), vis.weak_bg_fill, vis.bg_stroke, egui::StrokeKind::Inside);
+    let gr = Rect::from_min_size(pos2(rect.left() + pad.x, rect.center().y - gl / 2.0), Vec2::splat(gl));
+    pintar_glifo(ui.painter(), gr, g, color);
+    if !texto.is_empty() {
+        ui.painter().galley(pos2(gr.right() + 6.0, rect.center().y - galley.size().y / 2.0), galley, color);
+    }
+    resp
 }
 
 /// Quita tildes y pasa a minúsculas para buscar.
@@ -109,7 +279,7 @@ pub fn normalizar(s: &str) -> String {
         .collect()
 }
 
-/// Lista desplegable con buscador. `opciones` = (id, texto). Devuelve true si cambia.
+/// Lista desplegable con buscador. Devuelve true si cambia.
 pub fn combo_busqueda(
     ui: &mut egui::Ui,
     id: impl std::hash::Hash + std::fmt::Debug,
@@ -130,7 +300,7 @@ pub fn combo_busqueda(
         .show_ui(ui, |ui| {
             let primera = ui.data(|d| d.get_temp::<String>(fid)).is_none();
             let mut f: String = ui.data(|d| d.get_temp(fid)).unwrap_or_default();
-            let te = ui.add(egui::TextEdit::singleline(&mut f).hint_text("🔍 Buscar por nombre o número…").desired_width(ancho.max(220.0)));
+            let te = ui.add(egui::TextEdit::singleline(&mut f).hint_text("Buscar por nombre o número").desired_width(ancho.max(220.0)));
             if primera {
                 te.request_focus();
             }
@@ -139,9 +309,7 @@ pub fn combo_busqueda(
             let num: Option<usize> = nf.trim_start_matches('#').parse().ok();
             let filas: Vec<usize> = (0..lista.len())
                 .filter(|&i| incluir(i) || i == *valor as usize)
-                .filter(|&i| {
-                    nf.is_empty() || num == Some(i) || normalizar(&lista[i]).contains(&nf)
-                })
+                .filter(|&i| nf.is_empty() || num == Some(i) || normalizar(&lista[i]).contains(&nf))
                 .collect();
             let alto = ui.text_style_height(&egui::TextStyle::Body) + 4.0;
             egui::ScrollArea::vertical().max_height(300.0).auto_shrink([false, true]).show_rows(ui, alto, filas.len(), |ui, rango| {
@@ -169,15 +337,19 @@ pub fn combo_busqueda(
 }
 
 // ----------------------------------------------------------------------
-// Iconos: se usa la forma real del icono de la ROM (32x32, 4 bits). La
-// tabla de paletas no se ha localizado, así que se pinta en un tono del
-// tipo principal con el sombreado medio de las tres paletas del juego.
+// Iconos de Pokémon (a/0/0/7). Si se conoce la paleta del icono se pinta
+// con sus colores reales; si no, con el sombreado medio teñido del tipo.
 // ----------------------------------------------------------------------
-const PALETAS: [[u16; 16]; 3] = [
+pub const PALETAS: [[u16; 16]; 3] = [
     [0x1e69, 0x7fff, 0x17de, 0x52df, 0x5ef7, 0x7f14, 0x165e, 0x2297, 0x4ddd, 0x4ead, 0x7df1, 0x3a10, 0x219a, 0x652c, 0x2d8c, 0x2108],
     [0x662b, 0x7fff, 0x57de, 0x179e, 0x27d2, 0x375a, 0x5ef7, 0x7a5e, 0x2733, 0x2e97, 0x4ddd, 0x266f, 0x39ce, 0x153c, 0x2d8c, 0x2108],
     [0x426c, 0x7fff, 0x17de, 0x471d, 0x5af7, 0x7ab4, 0x6698, 0x16b8, 0x299e, 0x65f2, 0x2e16, 0x3def, 0x65ce, 0x4cb7, 0x2d8c, 0x2108],
 ];
+
+fn bgr555(c: u16) -> Color32 {
+    let e = |v: u16| ((v & 31) as u32 * 255 / 31) as u8;
+    Color32::from_rgb(e(c), e(c >> 5), e(c >> 10))
+}
 
 fn luminancia(i: usize) -> f32 {
     let mut s = 0.0;
@@ -199,7 +371,9 @@ impl Iconos {
         self.cache
             .entry((especie, forma))
             .or_insert_with(|| {
-                let px = datos.icono(especie)?;
+                let idx = datos.indice_icono(especie, forma)?;
+                let px = datos.icono(idx).or_else(|| datos.icono(datos.indice_icono(especie, 0)?))?;
+                let paleta = datos.paleta_icono(idx);
                 let tipo = datos.personal(especie, forma).map(|p| p.t[0]).unwrap_or(0);
                 let tc = color_tipo(tipo);
                 let mut img = egui::ColorImage::filled([32, 32], Color32::TRANSPARENT);
@@ -211,17 +385,18 @@ impl Iconos {
                         if v == 0 {
                             continue;
                         }
-                        let c = if v == 15 {
-                            Color32::from_rgb(16, 16, 22)
-                        } else {
-                            let l = luminancia(v);
-                            let m = |c: u8| -> u8 {
-                                let base = c as f32 * (0.30 + 0.85 * l);
-                                (base + (255.0 - base) * (l - 0.75).max(0.0) * 2.4).min(255.0) as u8
-                            };
-                            Color32::from_rgb(m(tc.r()), m(tc.g()), m(tc.b()))
+                        img[(x, y)] = match paleta {
+                            Some(p) => bgr555(PALETAS[p as usize % 3][v]),
+                            None if v == 15 => Color32::from_rgb(16, 18, 26),
+                            None => {
+                                let l = luminancia(v);
+                                let m = |c: u8| -> u8 {
+                                    let base = c as f32 * (0.30 + 0.85 * l);
+                                    (base + (255.0 - base) * (l - 0.75).max(0.0) * 2.4).min(255.0) as u8
+                                };
+                                Color32::from_rgb(m(tc.r()), m(tc.g()), m(tc.b()))
+                            }
                         };
-                        img[(x, y)] = c;
                     }
                 }
                 Some(ctx.load_texture(format!("icono-{especie}-{forma}"), img, egui::TextureOptions::NEAREST))

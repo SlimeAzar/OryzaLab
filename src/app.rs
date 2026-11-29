@@ -1,15 +1,16 @@
-//! Ventana principal: barra superior, editor (izquierda) y cajas (derecha).
+//! Ventana principal con la distribución de PKHeX: menú arriba, pestañas
+//! verticales y editor a la izquierda, y Caja / Equipo / SAV a la derecha.
 
+use crate::editor;
 use crate::mochila::{self, EstadoMochila};
 use crate::widgets::*;
-use crate::editor;
 use boundless::datos::{Datos, Idioma};
-use boundless::pk5::Pk5;
+use boundless::pk5::{Pk5, ORDEN_VISUAL};
 use boundless::sav::{Hueco, Sav, HUECOS_CAJA, N_CAJAS};
-use eframe::egui::{self, Color32, CornerRadius, RichText, Sense, Stroke, Vec2};
+use eframe::egui::{self, vec2, Color32, CornerRadius, RichText, Sense, Stroke, Vec2};
 use std::path::PathBuf;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 pub enum Sel {
     Equipo(usize),
     Caja(usize, usize),
@@ -18,10 +19,17 @@ pub enum Sel {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Pestana {
     Inicio,
-    Movimientos,
+    Encuentro,
     Estadisticas,
-    Origen,
-    Mochila,
+    Movimientos,
+    EoVarios,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PestanaDer {
+    Caja,
+    Equipo,
+    Sav,
 }
 
 struct Mensaje {
@@ -29,6 +37,9 @@ struct Mensaje {
     error: bool,
     hasta: f64,
 }
+
+const TAM_HUECO: f32 = 60.0;
+const ESP_HUECO: f32 = 4.0;
 
 pub struct App {
     datos: &'static Datos,
@@ -40,7 +51,9 @@ pub struct App {
     al_seleccionar: Option<Option<Pk5>>,
     caja: usize,
     pestana: Pestana,
+    derecha: PestanaDer,
     mochila: EstadoMochila,
+    ver_mochila: bool,
     portapapeles: Option<Pk5>,
     nueva_especie: u16,
     nuevo_nivel: u8,
@@ -63,7 +76,9 @@ impl App {
             al_seleccionar: None,
             caja: 0,
             pestana: Pestana::Inicio,
+            derecha: PestanaDer::Caja,
             mochila: EstadoMochila::default(),
+            ver_mochila: false,
             portapapeles: None,
             nueva_especie: 25,
             nuevo_nivel: 5,
@@ -80,7 +95,7 @@ impl App {
     }
 
     fn avisar(&mut self, texto: impl Into<String>, error: bool, ahora: f64) {
-        self.mensaje = Some(Mensaje { texto: texto.into(), error, hasta: ahora + if error { 10.0 } else { 5.0 } });
+        self.mensaje = Some(Mensaje { texto: texto.into(), error, hasta: ahora + if error { 10.0 } else { 6.0 } });
     }
 
     // ------------------------------------------------------------------
@@ -100,6 +115,7 @@ impl App {
                 self.sav = Some(s);
                 self.ruta = Some(ruta);
                 self.caja = 0;
+                self.derecha = PestanaDer::Equipo;
                 self.seleccionar(Some(Sel::Equipo(0)));
                 self.avisar(txt, false, ahora);
                 self.ver_avisos = n > 0;
@@ -133,15 +149,14 @@ impl App {
         let (bytes, cambios) = s.exportar();
         match std::fs::write(&ruta, &bytes) {
             Ok(()) => {
-                // Se vuelve a leer lo guardado para comprobarlo
                 let comprobado = std::fs::read(&ruta).ok().and_then(|b| Sav::abrir(b).ok());
                 let ok = comprobado.map(|c| c.avisos.is_empty()).unwrap_or(false);
                 let nombre = ruta.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                 self.ruta = Some(ruta);
                 if ok {
-                    self.avisar(format!("Guardado «{nombre}» ({cambios} bloque(s) actualizados). Comprobado al releerlo ✔"), false, ahora);
+                    self.avisar(format!("Guardado «{nombre}» ({cambios} bloque(s) actualizados). Comprobado al releerlo."), false, ahora);
                 } else {
-                    self.avisar(format!("Guardado «{nombre}», pero al releerlo hay avisos. Revisa antes de usarlo."), true, ahora);
+                    self.avisar(format!("Guardado «{nombre}», pero al releerlo hay avisos. Revísalo antes de usarlo."), true, ahora);
                 }
             }
             Err(e) => self.avisar(format!("No se ha podido guardar: {e}"), true, ahora),
@@ -180,9 +195,6 @@ impl App {
         self.al_seleccionar = s.map(|s| self.pk_en(s).cloned());
         if let Some(Sel::Caja(c, _)) = s {
             self.caja = c;
-        }
-        if self.pestana == Pestana::Mochila && s.and_then(|s| self.pk_en(s)).is_some() {
-            self.pestana = Pestana::Inicio;
         }
     }
 
@@ -244,11 +256,10 @@ impl App {
                     }
                 }
                 (Sel::Equipo(_), Sel::Caja(..)) => {
-                    if pb.is_none() {
-                        self.poner(a, None)?;
-                    } else {
-                        self.poner(a, pb)?;
+                    if self.sav.as_ref().map(|s| s.equipo.len()).unwrap_or(0) == 1 && pb.is_none() {
+                        return Err("El equipo no puede quedarse vacío.".into());
                     }
+                    self.poner(a, pb)?;
                     self.poner(b, pa)
                 }
                 (Sel::Caja(..), Sel::Equipo(_)) => {
@@ -271,7 +282,7 @@ impl App {
     fn crear_en(&mut self, s: Sel, ahora: f64) {
         let Some(sav) = self.sav.as_ref() else { return };
         let plantilla = sav.equipo.first().and_then(|h| h.pk.clone());
-        let p = boundless::nuevo_pokemon(&self.datos, self.idioma, &sav.entrenador, self.nueva_especie, self.nuevo_nivel, plantilla.as_ref());
+        let p = boundless::nuevo_pokemon(self.datos, self.idioma, &sav.entrenador, self.nueva_especie, self.nuevo_nivel, plantilla.as_ref());
         let nombre = Datos::nombre(&self.datos.n(self.idioma).especies, self.nueva_especie as usize);
         match self.poner(s, Some(p)) {
             Ok(dest) => {
@@ -284,7 +295,7 @@ impl App {
 
     fn primer_hueco_libre(&self) -> Option<Sel> {
         let sav = self.sav.as_ref()?;
-        if sav.equipo.len() < 6 {
+        if self.derecha == PestanaDer::Equipo && sav.equipo.len() < 6 {
             return Some(Sel::Equipo(sav.equipo.len()));
         }
         for c in (self.caja..N_CAJAS).chain(0..self.caja) {
@@ -292,58 +303,74 @@ impl App {
                 return Some(Sel::Caja(c, h));
             }
         }
+        if sav.equipo.len() < 6 {
+            return Some(Sel::Equipo(sav.equipo.len()));
+        }
         None
     }
 
     // ------------------------------------------------------------------
-    // Interfaz
+    // Barra de menú y estado
     // ------------------------------------------------------------------
-    fn barra_superior(&mut self, ui: &mut egui::Ui, ahora: f64) {
-        egui::Panel::top("barra")
-            .frame(egui::Frame::new().fill(FONDO).inner_margin(egui::Margin::symmetric(16, 10)))
+    fn menu(&mut self, ui: &mut egui::Ui, ahora: f64) {
+        egui::Panel::top("menu")
+            .frame(egui::Frame::new().fill(FONDO).inner_margin(egui::Margin::symmetric(10, 4)))
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("◓").size(26.0).color(ACENTO));
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new("Boundless Black 2").strong().size(17.0));
-                        ui.label(RichText::new("Editor de partidas").small().color(TEXTO_SUAVE));
-                    });
-                    ui.add_space(18.0);
-                    if ui.button("📂  Abrir…").clicked() {
-                        self.dialogo_abrir(ahora);
-                    }
+                egui::MenuBar::new().ui(ui, |ui| {
                     let hay = self.sav.is_some();
-                    if ui.add_enabled(hay, egui::Button::new("💾  Guardar como…")).on_hover_text("Guarda en un .sav nuevo (recomendado)").clicked() {
-                        self.dialogo_guardar_como(ahora);
-                    }
-                    if ui
-                        .add_enabled(hay, egui::Button::new("Guardar"))
-                        .on_hover_text("Sobrescribe el archivo abierto (antes crea una copia .bak)")
-                        .clicked()
-                    {
-                        if let Some(r) = self.ruta.clone() {
-                            self.guardar_en(r, ahora);
+                    ui.menu_button("Archivo", |ui| {
+                        if ui.add(egui::Button::new("Abrir...").shortcut_text("Ctrl+O")).clicked() {
+                            ui.close();
+                            self.dialogo_abrir(ahora);
                         }
-                    }
+                        if ui.add_enabled(hay, egui::Button::new("Guardar como...").shortcut_text("Ctrl+S")).clicked() {
+                            ui.close();
+                            self.dialogo_guardar_como(ahora);
+                        }
+                        if ui
+                            .add_enabled(hay, egui::Button::new("Guardar (sobrescribir)"))
+                            .on_hover_text("Sobrescribe el archivo abierto; antes crea una copia .bak")
+                            .clicked()
+                        {
+                            ui.close();
+                            if let Some(r) = self.ruta.clone() {
+                                self.guardar_en(r, ahora);
+                            }
+                        }
+                        ui.separator();
+                        if ui.button("Salir").clicked() {
+                            ui.close();
+                            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                    });
+                    ui.menu_button("Herramientas", |ui| {
+                        if ui.add_enabled(hay, egui::Button::new("Mochila...")).clicked() {
+                            ui.close();
+                            self.ver_mochila = true;
+                        }
+                        if ui.add_enabled(hay, egui::Button::new("Avisos de la partida...")).clicked() {
+                            ui.close();
+                            self.ver_avisos = true;
+                        }
+                    });
+                    ui.menu_button("Opciones", |ui| {
+                        ui.label(RichText::new("Nombres").small().color(TEXTO_SUAVE));
+                        if ui.radio(self.idioma == Idioma::Es, "Español").clicked() {
+                            self.idioma = Idioma::Es;
+                            ui.close();
+                        }
+                        if ui.radio(self.idioma == Idioma::En, "English").clicked() {
+                            self.idioma = Idioma::En;
+                            ui.close();
+                        }
+                    });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        egui::ComboBox::from_id_salt("idioma")
-                            .width(110.0)
-                            .selected_text(if self.idioma == Idioma::Es { "Nombres: ES" } else { "Nombres: EN" })
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(&mut self.idioma, Idioma::Es, "Español");
-                                ui.selectable_value(&mut self.idioma, Idioma::En, "English");
-                            });
                         if let Some(s) = &self.sav {
                             let e = &s.entrenador;
-                            let cambios = if s.hay_cambios() { "  ● sin guardar" } else { "" };
                             let nombre = self.ruta.as_ref().and_then(|r| r.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-                            ui.label(RichText::new(cambios).color(AVISO));
-                            ui.label(
-                                RichText::new(format!("{}  ·  ID {:05}  ·  {}", e.nombre, e.tid, nombre))
-                                    .color(TEXTO_SUAVE),
-                            );
-                            if !s.avisos.is_empty() && ui.small_button(format!("⚠ {}", s.avisos.len())).clicked() {
-                                self.ver_avisos = true;
+                            ui.label(RichText::new(format!("{}  ·  ID {:05}  ·  {}", e.nombre, e.tid, nombre)).color(TEXTO_SUAVE));
+                            if s.hay_cambios() {
+                                ui.label(RichText::new("Cambios sin guardar").color(AVISO));
                             }
                         }
                     });
@@ -353,76 +380,104 @@ impl App {
 
     fn barra_estado(&mut self, ui: &mut egui::Ui, ahora: f64) {
         egui::Panel::bottom("estado")
-            .frame(egui::Frame::new().fill(FONDO).inner_margin(egui::Margin::symmetric(16, 6)))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    match &self.mensaje {
-                        Some(m) if m.hasta > ahora => {
-                            ui.label(RichText::new(&m.texto).color(if m.error { ERROR } else { OK }));
-                        }
-                        _ => {
-                            ui.label(
-                                RichText::new("Clic: seleccionar · Arrastrar: mover/intercambiar · Clic derecho: más opciones · Sin comprobaciones de legalidad")
-                                    .small()
-                                    .color(TEXTO_SUAVE),
-                            );
-                        }
-                    }
-                });
+            .frame(egui::Frame::new().fill(FONDO).inner_margin(egui::Margin::symmetric(12, 5)))
+            .show(ui, |ui| match &self.mensaje {
+                Some(m) if m.hasta > ahora => {
+                    ui.label(RichText::new(&m.texto).color(if m.error { ERROR } else { OK }));
+                }
+                _ => {
+                    ui.label(
+                        RichText::new("Clic: seleccionar   ·   Arrastrar: mover o intercambiar   ·   Clic derecho: crear, copiar, pegar, borrar   ·   Sin comprobaciones de legalidad")
+                            .small()
+                            .color(TEXTO_SUAVE),
+                    );
+                }
             });
     }
 
-    /// Dibuja un hueco (equipo o caja). Devuelve la respuesta para gestionar clics.
-    fn hueco(&mut self, ui: &mut egui::Ui, s: Sel, tam: f32, ahora: f64) {
+    // ------------------------------------------------------------------
+    // Huecos de caja y equipo
+    // ------------------------------------------------------------------
+    fn info_hueco(&self, ui: &mut egui::Ui, pk: &Pk5) {
+        let d = self.datos;
+        let n = d.n(self.idioma);
+        ui.set_max_width(320.0);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(format!("{} ({})", pk.mote(), Datos::nombre(&n.especies, pk.especie() as usize))).strong());
+            match pk.sexo() {
+                0 => { glifo(ui, Glifo::Macho, 13.0, AZUL_MACHO); }
+                1 => { glifo(ui, Glifo::Hembra, 13.0, ROSA_HEMBRA); }
+                _ => {}
+            }
+            if pk.es_shiny() {
+                glifo(ui, Glifo::Estrella, 13.0, ORO);
+            }
+        });
+        ui.label(format!("Habilidad: {}", Datos::nombre(&n.habilidades, pk.habilidad() as usize)));
+        ui.label(format!("Nivel: {}", pk.nivel(d)));
+        if pk.objeto() != 0 {
+            ui.label(format!("Objeto: {}", Datos::nombre(&n.objetos, pk.objeto() as usize)));
+        }
+        let et = ["PS", "Atq", "Def", "Vel", "AtE", "DfE"];
+        let ev: Vec<String> = ORDEN_VISUAL.iter().map(|&i| format!("{} {}", pk.ev(i), et[i])).collect();
+        let iv: Vec<String> = ORDEN_VISUAL.iter().map(|&i| format!("{} {}", pk.iv(i), et[i])).collect();
+        ui.label(RichText::new(format!("EVs: {}", ev.join(" / "))).small());
+        ui.label(RichText::new(format!("IVs: {}", iv.join(" / "))).small());
+        ui.label(format!("Naturaleza {}", Datos::nombre(&n.naturalezas, pk.naturaleza() as usize)));
+        ui.separator();
+        for i in 0..4 {
+            let m = pk.movimiento(i);
+            if m == 0 {
+                continue;
+            }
+            ui.horizontal(|ui| {
+                if let Some(mv) = d.movimiento(m) {
+                    let (r, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
+                    ui.painter().rect_filled(r, CornerRadius::same(2), color_tipo(mv.tipo));
+                }
+                ui.label(Datos::nombre(&n.movimientos, m as usize));
+            });
+        }
+    }
+
+    fn hueco(&mut self, ui: &mut egui::Ui, s: Sel, ahora: f64) {
+        let tam = TAM_HUECO;
         let pk = self.pk_en(s).cloned();
-        let (rect, resp) = ui.allocate_exact_size(Vec2::splat(tam), Sense::click_and_drag());
+        let (rect, _) = ui.allocate_exact_size(Vec2::splat(tam), Sense::hover());
+        let resp = ui.interact(rect, egui::Id::unique(("hueco", s)), Sense::click_and_drag());
         let seleccionado = self.sel == Some(s);
-        let hover = resp.hovered();
         let dnd_encima = resp.dnd_hover_payload::<Sel>().is_some();
         let fondo = if seleccionado {
             ACENTO_SUAVE
-        } else if hover || dnd_encima {
+        } else if resp.hovered() || dnd_encima {
             TARJETA_HOVER
         } else {
             TARJETA
         };
-        let p = ui.painter();
-        p.rect_filled(rect, CornerRadius::same(10), fondo);
-        if seleccionado {
-            p.rect_stroke(rect, CornerRadius::same(10), Stroke::new(2.0, ACENTO), egui::StrokeKind::Inside);
-        } else if dnd_encima {
-            p.rect_stroke(rect, CornerRadius::same(10), Stroke::new(1.5, ACENTO), egui::StrokeKind::Inside);
-        }
+        ui.painter().rect_filled(rect, CornerRadius::same(4), fondo);
+        let borde = if seleccionado || dnd_encima { Stroke::new(1.5, ACENTO) } else { Stroke::new(1.0, BORDE) };
+        ui.painter().rect_stroke(rect, CornerRadius::same(4), borde, egui::StrokeKind::Inside);
         if let Some(pk) = &pk {
-            if let Some(tex) = self.iconos.textura(ui.ctx(), &self.datos, pk.especie(), pk.forma()) {
-                let lado = (tam - 8.0).min(64.0);
-                let r = egui::Rect::from_center_size(rect.center() - Vec2::new(0.0, 3.0), Vec2::splat(lado));
+            if let Some(tex) = self.iconos.textura(ui.ctx(), self.datos, pk.especie(), pk.forma()) {
+                let r = egui::Rect::from_center_size(rect.center() - vec2(0.0, 2.0), Vec2::splat(56.0));
                 ui.painter().image(tex.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
             } else {
-                ui.painter().text(
-                    rect.center(),
-                    egui::Align2::CENTER_CENTER,
-                    format!("#{}", pk.especie()),
-                    egui::FontId::proportional(13.0),
-                    TEXTO_SUAVE,
-                );
+                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, format!("#{}", pk.especie()), egui::FontId::proportional(13.0), TEXTO_SUAVE);
             }
-            let nv = pk.nivel(&self.datos);
             ui.painter().text(
-                rect.left_bottom() + Vec2::new(5.0, -3.0),
+                rect.left_bottom() + vec2(4.0, -2.0),
                 egui::Align2::LEFT_BOTTOM,
-                format!("{nv}"),
-                egui::FontId::proportional(11.0),
+                format!("{}", pk.nivel(self.datos)),
+                egui::FontId::proportional(10.5),
                 TEXTO_SUAVE,
             );
             if pk.es_shiny() {
-                ui.painter().text(rect.right_top() + Vec2::new(-5.0, 3.0), egui::Align2::RIGHT_TOP, "★", egui::FontId::proportional(12.0), ORO);
+                estrella(ui.painter(), rect.right_top() + vec2(-8.0, 8.0), 5.0, ORO);
             }
             if pk.objeto() != 0 {
-                ui.painter().circle_filled(rect.right_bottom() + Vec2::new(-7.0, -7.0), 3.0, AVISO);
+                ui.painter().circle_filled(rect.right_bottom() + vec2(-7.0, -7.0), 3.0, GLIFO);
             }
         }
-        // Arrastrar y soltar
         if pk.is_some() && resp.drag_started() {
             resp.dnd_set_drag_payload(s);
         }
@@ -432,18 +487,16 @@ impl App {
         if resp.clicked() {
             self.seleccionar(Some(s));
         }
-        let resp = if let Some(pk) = &pk {
-            let datos: &'static Datos = self.datos;
-        let n = datos.n(self.idioma);
-            let especie = Datos::nombre(&n.especies, pk.especie() as usize);
-            let hab = Datos::nombre(&n.habilidades, pk.habilidad() as usize);
-            resp.on_hover_text(format!("{} ({especie})\nNv. {} · {}", pk.mote(), pk.nivel(&self.datos), hab))
-        } else {
-            resp
+        let resp = match &pk {
+            Some(p) => {
+                let p = p.clone();
+                resp.on_hover_ui(|ui| self.info_hueco(ui, &p))
+            }
+            None => resp,
         };
         resp.context_menu(|ui| {
             if pk.is_some() {
-                if ui.button("Editar").clicked() {
+                if ui.button("Ver / editar").clicked() {
                     self.seleccionar(Some(s));
                     ui.close();
                 }
@@ -451,9 +504,12 @@ impl App {
                     self.portapapeles = pk.clone();
                     ui.close();
                 }
-            } else if ui.button(format!("Crear {} aquí", Datos::nombre(&self.datos.n(self.idioma).especies, self.nueva_especie as usize))).clicked() {
-                self.crear_en(s, ahora);
-                ui.close();
+            } else {
+                let nombre = Datos::nombre(&self.datos.n(self.idioma).especies, self.nueva_especie as usize);
+                if ui.button(format!("Crear {nombre} Nv. {} aquí", self.nuevo_nivel)).clicked() {
+                    self.crear_en(s, ahora);
+                    ui.close();
+                }
             }
             if self.portapapeles.is_some() && ui.button("Pegar").clicked() {
                 let p = self.portapapeles.clone();
@@ -473,59 +529,78 @@ impl App {
         });
     }
 
-    fn panel_cajas(&mut self, ui: &mut egui::Ui, ahora: f64) {
-        let tam = 62.0;
-        let esp = 6.0;
-        ui.add_space(6.0);
-        titulo_seccion(ui, "Equipo");
-        egui::Grid::new("equipo").spacing([esp, esp]).show(ui, |ui| {
-            for i in 0..6 {
-                self.hueco(ui, Sel::Equipo(i), tam, ahora);
-                if i == 5 {
-                    ui.end_row();
+    // ------------------------------------------------------------------
+    // Panel derecho: Caja / Equipo / SAV
+    // ------------------------------------------------------------------
+    fn panel_derecho(&mut self, ui: &mut egui::Ui, ahora: f64) {
+        ui.horizontal(|ui| {
+            for (p, t) in [(PestanaDer::Caja, "Caja"), (PestanaDer::Equipo, "Equipo"), (PestanaDer::Sav, "SAV")] {
+                if ui.add(egui::Button::new(t).selected(self.derecha == p).min_size(vec2(70.0, 26.0))).clicked() {
+                    self.derecha = p;
                 }
             }
         });
-        ui.add_space(10.0);
-        titulo_seccion(ui, "Cajas");
-        let nombres = self.sav.as_ref().map(|s| s.nombres_cajas.clone()).unwrap_or_default();
-        ui.horizontal(|ui| {
-            if ui.button("◀").clicked() {
-                self.caja = (self.caja + N_CAJAS - 1) % N_CAJAS;
-            }
-            egui::ComboBox::from_id_salt("caja")
-                .width(6.0 * tam + 5.0 * esp - 90.0)
-                .height(400.0)
-                .selected_text(nombres.get(self.caja).cloned().unwrap_or_default())
-                .show_ui(ui, |ui| {
-                    for (i, n) in nombres.iter().enumerate() {
-                        let cuenta = self.sav.as_ref().map(|s| s.cajas[i].iter().filter(|h| h.pk.is_some()).count()).unwrap_or(0);
-                        ui.selectable_value(&mut self.caja, i, format!("{n}   ({cuenta}/30)"));
+        ui.add_space(6.0);
+        let ancho_rejilla = 6.0 * TAM_HUECO + 5.0 * ESP_HUECO;
+        match self.derecha {
+            PestanaDer::Caja => {
+                let nombres = self.sav.as_ref().map(|s| s.nombres_cajas.clone()).unwrap_or_default();
+                ui.horizontal(|ui| {
+                    if boton(ui, Glifo::Izquierda, "").on_hover_text("Caja anterior").clicked() {
+                        self.caja = (self.caja + N_CAJAS - 1) % N_CAJAS;
+                    }
+                    egui::ComboBox::from_id_salt("caja")
+                        .width(ancho_rejilla - 2.0 * 44.0 - 16.0)
+                        .height(420.0)
+                        .selected_text(nombres.get(self.caja).cloned().unwrap_or_default())
+                        .show_ui(ui, |ui| {
+                            for (i, n) in nombres.iter().enumerate() {
+                                let cuenta = self.sav.as_ref().map(|s| s.cajas[i].iter().filter(|h| h.pk.is_some()).count()).unwrap_or(0);
+                                ui.selectable_value(&mut self.caja, i, format!("{n}   ({cuenta}/30)"));
+                            }
+                        });
+                    if boton(ui, Glifo::Derecha, "").on_hover_text("Caja siguiente").clicked() {
+                        self.caja = (self.caja + 1) % N_CAJAS;
                     }
                 });
-            if ui.button("▶").clicked() {
-                self.caja = (self.caja + 1) % N_CAJAS;
+                ui.add_space(4.0);
+                let c = self.caja;
+                egui::Grid::new(("caja", c)).spacing([ESP_HUECO, ESP_HUECO]).show(ui, |ui| {
+                    for h in 0..HUECOS_CAJA {
+                        self.hueco(ui, Sel::Caja(c, h), ahora);
+                        if h % 6 == 5 {
+                            ui.end_row();
+                        }
+                    }
+                });
             }
-        });
-        ui.add_space(4.0);
-        let c = self.caja;
-        egui::Grid::new(("caja", c)).spacing([esp, esp]).show(ui, |ui| {
-            for h in 0..HUECOS_CAJA {
-                self.hueco(ui, Sel::Caja(c, h), tam, ahora);
-                if h % 6 == 5 {
-                    ui.end_row();
-                }
+            PestanaDer::Equipo => {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.add_space((ancho_rejilla - (2.0 * TAM_HUECO + ESP_HUECO)) / 2.0);
+                    egui::Grid::new("equipo").spacing([ESP_HUECO, ESP_HUECO]).show(ui, |ui| {
+                        for i in 0..6 {
+                            self.hueco(ui, Sel::Equipo(i), ahora);
+                            if i % 2 == 1 {
+                                ui.end_row();
+                            }
+                        }
+                    });
+                });
             }
-        });
+            PestanaDer::Sav => {
+                self.pestana_sav(ui);
+                return;
+            }
+        }
         ui.add_space(10.0);
-        tarjeta(ui, |ui| {
-            ui.set_width(6.0 * tam + 5.0 * esp - 28.0);
+        marco(ui, |ui| {
+            ui.set_width(ancho_rejilla - 22.0);
             titulo_seccion(ui, "Nuevo Pokémon");
-            let datos: &'static Datos = self.datos;
-        let n = datos.n(self.idioma);
+            let n = self.datos.n(self.idioma);
             let total = self.datos.num_especies();
             ui.horizontal(|ui| {
-                combo_busqueda(ui, "nueva_especie", &mut self.nueva_especie, &n.especies, 170.0, &|i| i > 0 && i < total);
+                combo_busqueda(ui, "nueva_especie", &mut self.nueva_especie, &n.especies, 190.0, &|i| i > 0 && i < total && !n.especies[i].is_empty());
                 ui.label(RichText::new("Nv.").color(TEXTO_SUAVE));
                 ui.add(egui::DragValue::new(&mut self.nuevo_nivel).range(1..=100));
             });
@@ -536,7 +611,7 @@ impl App {
                         self.crear_en(s, ahora);
                     }
                 }
-                if ui.button("Crear en el primer hueco libre").clicked() {
+                if ui.button("Crear en el primer libre").clicked() {
                     match self.primer_hueco_libre() {
                         Some(s) => self.crear_en(s, ahora),
                         None => self.avisar("No queda ningún hueco libre.", true, ahora),
@@ -546,123 +621,150 @@ impl App {
         });
     }
 
-    fn cabecera_pokemon(&mut self, ui: &mut egui::Ui, pk: &Pk5, s: Sel, ahora: f64) {
-        let datos: &'static Datos = self.datos;
-        let n = datos.n(self.idioma);
-        ui.horizontal(|ui| {
-            let (rect, _) = ui.allocate_exact_size(Vec2::splat(96.0), Sense::hover());
-            ui.painter().rect_filled(rect, CornerRadius::same(16), TARJETA);
-            if let Some(tex) = self.iconos.textura(ui.ctx(), &self.datos, pk.especie(), pk.forma()) {
-                ui.painter().image(tex.id(), rect.shrink(4.0), egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
-            }
-            ui.vertical(|ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(pk.mote()).heading().strong());
-                    let sexo = ["♂", "♀", ""][pk.sexo().min(2) as usize];
-                    let col = if pk.sexo() == 1 { Color32::from_rgb(255, 130, 170) } else { Color32::from_rgb(120, 170, 255) };
-                    ui.label(RichText::new(sexo).size(20.0).color(col));
-                    if pk.es_shiny() {
-                        ui.label(RichText::new("★").size(18.0).color(ORO));
-                    }
-                });
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(format!(
-                            "{}  ·  #{}  ·  Nv. {}",
-                            Datos::nombre(&n.especies, pk.especie() as usize),
-                            pk.especie(),
-                            pk.nivel(&self.datos)
-                        ))
-                        .color(TEXTO_SUAVE),
-                    );
-                    if let Some(p) = self.datos.personal(pk.especie(), pk.forma()) {
-                        insignia_tipo(ui, &Datos::nombre(&n.tipos, p.t[0] as usize), p.t[0]);
-                        if p.t[1] != p.t[0] {
-                            insignia_tipo(ui, &Datos::nombre(&n.tipos, p.t[1] as usize), p.t[1]);
-                        }
-                    }
-                });
-                let donde = match s {
-                    Sel::Equipo(i) => format!("Equipo, posición {}", i + 1),
-                    Sel::Caja(c, h) => format!(
-                        "{}, hueco {}",
-                        self.sav.as_ref().map(|x| x.nombres_cajas[c].clone()).unwrap_or_default(),
-                        h + 1
-                    ),
-                };
-                ui.label(RichText::new(donde).small().color(TEXTO_SUAVE));
+    fn pestana_sav(&mut self, ui: &mut egui::Ui) {
+        let Some(s) = &self.sav else { return };
+        let e = s.entrenador.clone();
+        let base = s.base;
+        let contador = s.contador;
+        let avisos = s.avisos.len();
+        let total_cajas = s.n_pokemon_cajas();
+        let ancho = 6.0 * TAM_HUECO + 5.0 * ESP_HUECO;
+        marco(ui, |ui| {
+            ui.set_width(ancho - 22.0);
+            titulo_seccion(ui, "Partida");
+            egui::Grid::new("sav_info").num_columns(2).spacing([10.0, 4.0]).show(ui, |ui| {
+                for (k, v) in [
+                    ("Entrenador:", e.nombre.clone()),
+                    ("ID / ID secreto:", format!("{:05} / {:05}", e.tid, e.sid)),
+                    ("Pokémon en cajas:", total_cajas.to_string()),
+                    ("Copia leída:", if base == 0 { "principal".into() } else { "de seguridad (0xC5000)".to_string() }),
+                    ("Veces guardada:", contador.to_string()),
+                ] {
+                    etiqueta(ui, k);
+                    ui.label(v);
+                    ui.end_row();
+                }
             });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
-                if ui.button(RichText::new("🗑 Borrar").color(ERROR)).clicked() {
+        });
+        ui.add_space(10.0);
+        let bw = (ancho - 8.0) / 2.0;
+        egui::Grid::new("sav_botones").spacing([8.0, 8.0]).show(ui, |ui| {
+            if ui.add(egui::Button::new("Mochila").min_size(vec2(bw, 40.0))).clicked() {
+                self.ver_mochila = true;
+            }
+            let t = if avisos == 0 { "Sumas de comprobación: OK".to_string() } else { format!("Avisos ({avisos})") };
+            if ui.add(egui::Button::new(t).min_size(vec2(bw, 40.0))).clicked() {
+                self.ver_avisos = true;
+            }
+            ui.end_row();
+        });
+    }
+
+    // ------------------------------------------------------------------
+    // Parte izquierda: pestañas verticales y editor
+    // ------------------------------------------------------------------
+    fn columna_pestanas(&mut self, ui: &mut egui::Ui) {
+        let pk = self.sel.and_then(|s| self.pk_en(s)).cloned();
+        let (rect, _) = ui.allocate_exact_size(vec2(110.0, 84.0), Sense::hover());
+        ui.painter().rect_filled(rect, CornerRadius::same(6), PANEL);
+        if let Some(pk) = &pk {
+            if let Some(tex) = self.iconos.textura(ui.ctx(), self.datos, pk.especie(), pk.forma()) {
+                let r = egui::Rect::from_center_size(rect.center(), Vec2::splat(80.0));
+                ui.painter().image(tex.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+            }
+            if pk.es_shiny() {
+                estrella(ui.painter(), rect.left_top() + vec2(12.0, 12.0), 6.0, ORO);
+            }
+        }
+        ui.add_space(4.0);
+        for (p, t) in [
+            (Pestana::Inicio, "Inicio"),
+            (Pestana::Encuentro, "Encuentro"),
+            (Pestana::Estadisticas, "Estadísticas"),
+            (Pestana::Movimientos, "Movimientos"),
+            (Pestana::EoVarios, "EO/Varios"),
+        ] {
+            let activo = self.pestana == p;
+            let (r, resp) = ui.allocate_exact_size(vec2(110.0, 44.0), Sense::click());
+            let fondo = if activo { TARJETA_HOVER } else if resp.hovered() { TARJETA } else { PANEL };
+            ui.painter().rect_filled(r, CornerRadius::same(4), fondo);
+            ui.painter().rect_stroke(r, CornerRadius::same(4), Stroke::new(1.0, BORDE), egui::StrokeKind::Inside);
+            if activo {
+                ui.painter().rect_filled(egui::Rect::from_min_size(r.min, vec2(4.0, r.height())), CornerRadius::same(2), ACENTO);
+            }
+            ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, t, egui::FontId::proportional(14.0), if activo { TEXTO } else { TEXTO_SUAVE });
+            if resp.clicked() {
+                self.pestana = p;
+            }
+        }
+    }
+
+    fn cabecera(&mut self, ui: &mut egui::Ui, pk: &Pk5, s: Sel, ahora: f64) {
+        let d = self.datos;
+        let n = d.n(self.idioma);
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(pk.mote()).heading().strong());
+            match pk.sexo() {
+                0 => { glifo(ui, Glifo::Macho, 16.0, AZUL_MACHO); }
+                1 => { glifo(ui, Glifo::Hembra, 16.0, ROSA_HEMBRA); }
+                _ => {}
+            }
+            ui.label(RichText::new(format!("{}  ·  #{}  ·  Nv. {}", Datos::nombre(&n.especies, pk.especie() as usize), pk.especie(), pk.nivel(d))).color(TEXTO_SUAVE));
+            if let Some(p) = d.personal(pk.especie(), pk.forma()) {
+                insignia_tipo(ui, &Datos::nombre(&n.tipos, p.t[0] as usize), p.t[0]);
+                if p.t[1] != p.t[0] {
+                    insignia_tipo(ui, &Datos::nombre(&n.tipos, p.t[1] as usize), p.t[1]);
+                }
+            }
+        });
+        ui.horizontal(|ui| {
+            let donde = match s {
+                Sel::Equipo(i) => format!("Equipo, posición {}", i + 1),
+                Sel::Caja(c, h) => format!("{}, hueco {}", self.sav.as_ref().map(|x| x.nombres_cajas[c].clone()).unwrap_or_default(), h + 1),
+            };
+            ui.label(RichText::new(donde).small().color(TEXTO_SUAVE));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if boton_color(ui, Glifo::Papelera, "Borrar", ERROR).clicked() {
                     match self.poner(s, None) {
                         Ok(_) => self.seleccionar(Some(s)),
                         Err(e) => self.avisar(e, true, ahora),
                     }
                 }
-                if ui.button("📋 Copiar").clicked() {
+                if boton(ui, Glifo::Copiar, "Copiar").clicked() {
                     self.portapapeles = Some(pk.clone());
-                    self.avisar("Copiado. Clic derecho en otro hueco → Pegar.", false, ahora);
+                    self.avisar("Copiado. Clic derecho en otro hueco y Pegar.", false, ahora);
                 }
                 let cambiado = self.al_seleccionar.as_ref().map(|o| o.as_ref() != Some(pk)).unwrap_or(false);
-                if ui.add_enabled(cambiado, egui::Button::new("↶ Deshacer cambios")).on_hover_text("Vuelve a como estaba al seleccionarlo").clicked() {
-                    if let Some(orig) = self.al_seleccionar.clone() {
-                        let _ = self.poner(s, orig);
+                ui.add_enabled_ui(cambiado, |ui| {
+                    if boton(ui, Glifo::Deshacer, "Deshacer cambios").on_hover_text("Vuelve a como estaba al seleccionarlo").clicked() {
+                        if let Some(orig) = self.al_seleccionar.clone() {
+                            let _ = self.poner(s, orig);
+                        }
                     }
-                }
+                });
             });
         });
     }
 
-    fn panel_editor(&mut self, ui: &mut egui::Ui, ahora: f64) {
-        // Pestañas
-        ui.horizontal(|ui| {
-            for (p, t) in [
-                (Pestana::Inicio, "Inicio"),
-                (Pestana::Movimientos, "Movimientos"),
-                (Pestana::Estadisticas, "Estadísticas"),
-                (Pestana::Origen, "Origen / EO"),
-                (Pestana::Mochila, "🎒 Mochila"),
-            ] {
-                let activo = self.pestana == p;
-                let txt = RichText::new(t).size(15.0).color(if activo { Color32::WHITE } else { TEXTO_SUAVE });
-                if ui.add(egui::Button::new(txt).selected(activo).frame(activo)).clicked() {
-                    self.pestana = p;
-                }
-            }
-        });
-        ui.separator();
-
-        if self.pestana == Pestana::Mochila {
-            let mut msg = None;
-            if let Some(sav) = self.sav.as_mut() {
-                mochila::mostrar(ui, sav, &self.datos, self.idioma, &mut self.mochila, &mut msg);
-            }
-            if let Some(m) = msg {
-                self.avisar(m, false, ahora);
-            }
-            return;
-        }
-
+    fn editor(&mut self, ui: &mut egui::Ui, ahora: f64) {
         let Some(s) = self.sel else {
             ui.label(RichText::new("Elige un hueco del equipo o de una caja (a la derecha).").color(TEXTO_SUAVE));
             return;
         };
         let Some(orig) = self.pk_en(s).cloned() else {
-            // Hueco vacío
             ui.add_space(30.0);
             ui.vertical_centered(|ui| {
                 ui.label(RichText::new("Hueco vacío").heading());
                 ui.label(RichText::new("Elige especie y nivel y crea un Pokémon aquí.").color(TEXTO_SUAVE));
                 ui.add_space(10.0);
-                let datos: &'static Datos = self.datos;
-        let n = datos.n(self.idioma);
+                let n = self.datos.n(self.idioma);
                 let total = self.datos.num_especies();
                 ui.horizontal(|ui| {
-                    ui.add_space((ui.available_width() - 420.0).max(0.0) / 2.0);
-                    combo_busqueda(ui, "especie_vacio", &mut self.nueva_especie, &n.especies, 220.0, &|i| i > 0 && i < total);
+                    ui.add_space((ui.available_width() - 400.0).max(0.0) / 2.0);
+                    combo_busqueda(ui, "especie_vacio", &mut self.nueva_especie, &n.especies, 200.0, &|i| i > 0 && i < total && !n.especies[i].is_empty());
                     ui.label("Nv.");
                     ui.add(egui::DragValue::new(&mut self.nuevo_nivel).range(1..=100));
-                    if ui.button(RichText::new("＋ Crear").strong()).clicked() {
+                    if boton(ui, Glifo::Mas, "Crear").clicked() {
                         self.crear_en(s, ahora);
                     }
                 });
@@ -678,29 +780,27 @@ impl App {
             });
             return;
         };
-
-        self.cabecera_pokemon(ui, &orig, s, ahora);
-        ui.add_space(8.0);
-        // Se puede haber borrado desde la cabecera
+        self.cabecera(ui, &orig, s, ahora);
+        ui.separator();
         let Some(orig) = self.pk_en(s).cloned() else { return };
         let mut pk = orig.clone();
+        let datos = self.datos;
+        let idioma = self.idioma;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            tarjeta(ui, |ui| {
-                ui.set_width(ui.available_width());
-                match self.pestana {
-                    Pestana::Inicio => editor::inicio(ui, &self.datos, self.idioma, &mut pk),
-                    Pestana::Movimientos => editor::movimientos(ui, &self.datos, self.idioma, &mut pk),
-                    Pestana::Estadisticas => editor::estadisticas(ui, &self.datos, self.idioma, &mut pk),
-                    Pestana::Origen => editor::origen(ui, &self.datos, self.idioma, &mut pk),
-                    Pestana::Mochila => {}
-                }
-            });
+            ui.add_space(4.0);
+            match self.pestana {
+                Pestana::Inicio => editor::inicio(ui, datos, idioma, &mut pk),
+                Pestana::Encuentro => editor::encuentro(ui, datos, idioma, &mut pk),
+                Pestana::Estadisticas => editor::estadisticas(ui, datos, idioma, &mut pk),
+                Pestana::Movimientos => editor::movimientos(ui, datos, idioma, &mut pk),
+                Pestana::EoVarios => editor::eo_varios(ui, datos, idioma, &mut pk),
+            }
         });
         if pk != orig {
             if let Some(sav) = self.sav.as_mut() {
                 match s {
                     Sel::Equipo(i) => {
-                        pk.actualizar_equipo(&self.datos);
+                        pk.actualizar_equipo(datos);
                         if let Some(h) = sav.equipo.get_mut(i) {
                             h.pk = Some(pk);
                         }
@@ -713,13 +813,12 @@ impl App {
 
     fn bienvenida(&mut self, ui: &mut egui::Ui, ahora: f64) {
         ui.vertical_centered(|ui| {
-            ui.add_space(ui.available_height() * 0.22);
-            ui.label(RichText::new("◓").size(64.0).color(ACENTO));
+            ui.add_space(ui.available_height() * 0.25);
             ui.label(RichText::new("Editor de partidas de Boundless Black 2").heading().strong());
             ui.add_space(6.0);
-            ui.label(RichText::new("Abre el .sav de melonDS (1 MB). El archivo original no se toca hasta que guardes.").color(TEXTO_SUAVE));
+            ui.label(RichText::new("Abre el .sav de melonDS (1 MB). El archivo no se toca hasta que guardes.").color(TEXTO_SUAVE));
             ui.add_space(16.0);
-            if ui.add(egui::Button::new(RichText::new("📂  Abrir partida…").size(17.0)).min_size(Vec2::new(220.0, 44.0))).clicked() {
+            if boton(ui, Glifo::Abrir, "Abrir partida...").clicked() {
                 self.dialogo_abrir(ahora);
             }
             ui.add_space(10.0);
@@ -728,15 +827,32 @@ impl App {
     }
 
     fn ventanas(&mut self, ctx: &egui::Context, ahora: f64) {
+        if self.ver_mochila {
+            let mut abierto = true;
+            let mut msg = None;
+            egui::Window::new("Mochila")
+                .open(&mut abierto)
+                .default_size([640.0, 560.0])
+                .collapsible(false)
+                .show(ctx, |ui| {
+                    if let Some(sav) = self.sav.as_mut() {
+                        mochila::mostrar(ui, sav, self.datos, self.idioma, &mut self.mochila, &mut msg);
+                    }
+                });
+            if let Some(m) = msg {
+                self.avisar(m, false, ahora);
+            }
+            self.ver_mochila = abierto;
+        }
         if self.ver_avisos {
             let avisos = self.sav.as_ref().map(|s| s.avisos.clone()).unwrap_or_default();
             let mut abierto = true;
-            egui::Window::new("Avisos al abrir la partida").open(&mut abierto).collapsible(false).default_width(480.0).show(ctx, |ui| {
-                for a in &avisos {
-                    ui.label(format!("• {a}"));
-                }
+            egui::Window::new("Avisos de la partida").open(&mut abierto).collapsible(false).default_width(480.0).show(ctx, |ui| {
                 if avisos.is_empty() {
-                    ui.label("Sin avisos.");
+                    ui.label("Todas las sumas de comprobación están bien y no hay Pokémon corruptos.");
+                }
+                for a in &avisos {
+                    ui.label(format!("- {a}"));
                 }
             });
             self.ver_avisos = abierto;
@@ -748,7 +864,7 @@ impl App {
                 ui.label("¿Quieres salir igualmente? Se perderán los cambios.");
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if ui.button("Guardar como…").clicked() {
+                    if ui.button("Guardar como...").clicked() {
                         self.pedir_salir = false;
                         self.dialogo_guardar_como(ahora);
                     }
@@ -770,19 +886,14 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         let ahora = ctx.input(|i| i.time);
 
-        // Archivo arrastrado a la ventana
         let soltado = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()));
         if let Some(r) = soltado {
             self.abrir_ruta(r, ahora);
         }
-        // Cerrar con cambios pendientes
-        if ctx.input(|i| i.viewport().close_requested()) && !self.salir_ya {
-            if self.sav.as_ref().map(|s| s.hay_cambios()).unwrap_or(false) {
-                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                self.pedir_salir = true;
-            }
+        if ctx.input(|i| i.viewport().close_requested()) && !self.salir_ya && self.sav.as_ref().map(|s| s.hay_cambios()).unwrap_or(false) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.pedir_salir = true;
         }
-        // Atajos de teclado
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) {
             self.dialogo_abrir(ahora);
         }
@@ -790,21 +901,24 @@ impl eframe::App for App {
             self.dialogo_guardar_como(ahora);
         }
 
-        self.barra_superior(ui, ahora);
+        self.menu(ui, ahora);
         self.barra_estado(ui, ahora);
         if self.sav.is_none() {
-            egui::CentralPanel::default().show(ui, |ui| self.bienvenida(ui, ahora));
+            egui::CentralPanel::default().frame(egui::Frame::new().fill(FONDO)).show(ui, |ui| self.bienvenida(ui, ahora));
         } else {
-            egui::Panel::right("cajas")
+            egui::Panel::left("pestanas")
                 .resizable(false)
-                .exact_size(6.0 * 62.0 + 5.0 * 6.0 + 32.0)
-                .frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin::same(14)))
-                .show(ui, |ui| {
-                    egui::ScrollArea::vertical().show(ui, |ui| self.panel_cajas(ui, ahora));
-                });
+                .exact_size(126.0)
+                .frame(egui::Frame::new().fill(FONDO).inner_margin(egui::Margin::same(8)))
+                .show(ui, |ui| self.columna_pestanas(ui));
+            egui::Panel::right("derecha")
+                .resizable(false)
+                .exact_size(6.0 * TAM_HUECO + 5.0 * ESP_HUECO + 30.0)
+                .frame(egui::Frame::new().fill(PANEL).inner_margin(egui::Margin::same(12)))
+                .show(ui, |ui| self.panel_derecho(ui, ahora));
             egui::CentralPanel::default()
-                .frame(egui::Frame::new().fill(FONDO).inner_margin(egui::Margin::same(18)))
-                .show(ui, |ui| self.panel_editor(ui, ahora));
+                .frame(egui::Frame::new().fill(FONDO).inner_margin(egui::Margin::symmetric(16, 12)))
+                .show(ui, |ui| self.editor(ui, ahora));
         }
         self.ventanas(&ctx, ahora);
         if let Some(m) = &self.mensaje {
