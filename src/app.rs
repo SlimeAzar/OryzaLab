@@ -6,7 +6,7 @@ use crate::mochila::{self, EstadoMochila};
 use crate::widgets::*;
 use boundless::datos::{Datos, Idioma};
 use boundless::pk5::{Pk5, ORDEN_VISUAL};
-use boundless::sav::{Hueco, Sav, HUECOS_CAJA, N_CAJAS};
+use boundless::sav::{Hueco, Ranura, Sav, HUECOS_CAJA, N_CAJAS};
 use eframe::egui::{self, vec2, Color32, CornerRadius, RichText, Sense, Stroke, Vec2};
 use std::path::PathBuf;
 
@@ -38,6 +38,34 @@ struct Mensaje {
     hasta: f64,
 }
 
+/// Estado editable de la partida, para deshacer y rehacer.
+#[derive(Clone)]
+struct Instantanea {
+    cajas: Vec<Vec<Hueco>>,
+    equipo: Vec<Hueco>,
+    mochila: Vec<Vec<Ranura>>,
+}
+
+impl Instantanea {
+    fn de(s: &Sav) -> Instantanea {
+        Instantanea { cajas: s.cajas.clone(), equipo: s.equipo.clone(), mochila: s.mochila.clone() }
+    }
+    fn igual(&self, s: &Sav) -> bool {
+        self.mochila == s.mochila
+            && self.equipo.len() == s.equipo.len()
+            && self.equipo.iter().zip(&s.equipo).all(|(a, b)| a.pk == b.pk)
+            && self.cajas.iter().flatten().zip(s.cajas.iter().flatten()).all(|(a, b)| a.pk == b.pk)
+    }
+    fn aplicar(self, s: &mut Sav) {
+        s.cajas = self.cajas;
+        s.equipo = self.equipo;
+        s.mochila = self.mochila;
+    }
+}
+
+/// Pasos que se guardan como máximo en el historial.
+const MAX_HISTORIAL: usize = 300;
+
 const TAM_HUECO: f32 = 60.0;
 const ESP_HUECO: f32 = 4.0;
 
@@ -62,6 +90,13 @@ pub struct App {
     ver_avisos: bool,
     pedir_salir: bool,
     salir_ya: bool,
+    /// Historial para Ctrl+Z / Ctrl+Y
+    deshacer: Vec<Instantanea>,
+    rehacer: Vec<Instantanea>,
+    /// Estado antes del cambio en curso (un arrastre o una escritura se
+    /// agrupan en un solo paso)
+    pendiente: Option<Instantanea>,
+    ultimo_cambio: f64,
 }
 
 impl App {
@@ -87,6 +122,10 @@ impl App {
             ver_avisos: false,
             pedir_salir: false,
             salir_ya: false,
+            deshacer: Vec::new(),
+            rehacer: Vec::new(),
+            pendiente: None,
+            ultimo_cambio: 0.0,
         };
         if let Some(r) = ruta {
             app.abrir_ruta(PathBuf::from(r), 0.0);
@@ -113,6 +152,9 @@ impl App {
                     if n > 0 { format!(" {n} aviso(s).") } else { String::new() }
                 );
                 self.sav = Some(s);
+                self.deshacer.clear();
+                self.rehacer.clear();
+                self.pendiente = None;
                 self.ruta = Some(ruta);
                 self.caja = 0;
                 self.derecha = PestanaDer::Equipo;
@@ -318,6 +360,45 @@ impl App {
     // ------------------------------------------------------------------
     // Barra de menú y estado
     // ------------------------------------------------------------------
+    // ------------------------------------------------------------------
+    // Deshacer / rehacer
+    // ------------------------------------------------------------------
+    fn cerrar_pendiente(&mut self) {
+        if let Some(p) = self.pendiente.take() {
+            self.deshacer.push(p);
+            if self.deshacer.len() > MAX_HISTORIAL {
+                self.deshacer.remove(0);
+            }
+            self.rehacer.clear();
+        }
+    }
+
+    fn deshacer_paso(&mut self, ahora: f64) {
+        self.cerrar_pendiente();
+        let Some(sav) = self.sav.as_mut() else { return };
+        match self.deshacer.pop() {
+            Some(prev) => {
+                self.rehacer.push(Instantanea::de(sav));
+                prev.aplicar(sav);
+                self.avisar(format!("Deshecho (quedan {} paso(s) para deshacer).", self.deshacer.len()), false, ahora);
+            }
+            None => self.avisar("No hay nada que deshacer.", false, ahora),
+        }
+    }
+
+    fn rehacer_paso(&mut self, ahora: f64) {
+        self.cerrar_pendiente();
+        let Some(sav) = self.sav.as_mut() else { return };
+        match self.rehacer.pop() {
+            Some(sig) => {
+                self.deshacer.push(Instantanea::de(sav));
+                sig.aplicar(sav);
+                self.avisar(format!("Rehecho (quedan {} paso(s) para rehacer).", self.rehacer.len()), false, ahora);
+            }
+            None => self.avisar("No hay nada que rehacer.", false, ahora),
+        }
+    }
+
     fn menu(&mut self, ui: &mut egui::Ui, ahora: f64) {
         egui::Panel::top("menu")
             .frame(egui::Frame::new().fill(FONDO).inner_margin(egui::Margin::symmetric(10, 4)))
@@ -347,6 +428,18 @@ impl App {
                         if ui.button("Salir").clicked() {
                             ui.close();
                             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                    });
+                    ui.menu_button("Editar", |ui| {
+                        let t = format!("Deshacer ({})", self.deshacer.len() + self.pendiente.is_some() as usize);
+                        if ui.add_enabled(hay, egui::Button::new(t).shortcut_text("Ctrl+Z")).clicked() {
+                            ui.close();
+                            self.deshacer_paso(ahora);
+                        }
+                        let t = format!("Rehacer ({})", self.rehacer.len());
+                        if ui.add_enabled(hay, egui::Button::new(t).shortcut_text("Ctrl+Y")).clicked() {
+                            ui.close();
+                            self.rehacer_paso(ahora);
                         }
                     });
                     ui.menu_button("Herramientas", |ui| {
@@ -907,6 +1000,26 @@ impl eframe::App for App {
         if self.sav.is_some() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S)) {
             self.dialogo_guardar_como(ahora);
         }
+        // Ctrl+Z deshace y Ctrl+Y (o Ctrl+Mayús+Z) rehace, paso a paso. Se
+        // atrapan antes que los campos de texto para que funcionen siempre.
+        if self.sav.is_some() {
+            let rehacer = ctx.input_mut(|i| {
+                i.consume_key(egui::Modifiers::COMMAND, egui::Key::Y)
+                    || i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::Z)
+            });
+            let deshacer = ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Z));
+            if deshacer || rehacer {
+                if let Some(id) = ctx.memory(|m| m.focused()) {
+                    ctx.memory_mut(|m| m.surrender_focus(id));
+                }
+                if rehacer {
+                    self.rehacer_paso(ahora);
+                } else {
+                    self.deshacer_paso(ahora);
+                }
+            }
+        }
+        let antes = self.sav.as_ref().map(Instantanea::de);
 
         self.menu(ui, ahora);
         self.barra_estado(ui, ahora);
@@ -928,6 +1041,27 @@ impl eframe::App for App {
                 .show(ui, |ui| self.editor(ui, ahora));
         }
         self.ventanas(&ctx, ahora);
+
+        // Historial: los cambios seguidos (arrastrar un valor, escribir un
+        // mote) se agrupan en un paso que se cierra al soltar el ratón y
+        // dejar de escribir.
+        if let (Some(a), Some(sav)) = (antes, self.sav.as_ref()) {
+            if !a.igual(sav) {
+                if self.pendiente.is_none() {
+                    self.pendiente = Some(a);
+                }
+                self.ultimo_cambio = ahora;
+            }
+        }
+        if self.pendiente.is_some() {
+            let raton = ctx.input(|i| i.pointer.any_down());
+            let escribiendo = ctx.memory(|m| m.focused()).is_some();
+            if !raton && (!escribiendo || ahora - self.ultimo_cambio > 0.8) {
+                self.cerrar_pendiente();
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(300));
+            }
+        }
         if let Some(m) = &self.mensaje {
             if m.hasta > ahora {
                 ctx.request_repaint_after(std::time::Duration::from_millis(500));
