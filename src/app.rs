@@ -146,7 +146,13 @@ impl App {
                 }
             }
         }
-        let (bytes, cambios) = s.exportar();
+        let (bytes, cambios) = match s.exportar() {
+            Ok(x) => x,
+            Err(e) => {
+                self.avisar(format!("No se ha guardado: {e}"), true, ahora);
+                return;
+            }
+        };
         match std::fs::write(&ruta, &bytes) {
             Ok(()) => {
                 let comprobado = std::fs::read(&ruta).ok().and_then(|b| Sav::abrir(b).ok());
@@ -832,6 +838,7 @@ impl App {
             let mut msg = None;
             egui::Window::new("Mochila")
                 .open(&mut abierto)
+                .default_pos([150.0, 80.0])
                 .default_size([640.0, 560.0])
                 .collapsible(false)
                 .show(ctx, |ui| {

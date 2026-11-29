@@ -8,8 +8,16 @@ mod widgets;
 
 fn main() -> eframe::Result<()> {
     let ruta_inicial = std::env::args().nth(1);
+    let mut vista = eframe::egui::ViewportBuilder::default();
+    // Posición inicial opcional (útil para pruebas): EDITORSAV_POS=x,y
+    if let Some((x, y)) = std::env::var("EDITORSAV_POS").ok().and_then(|v| {
+        let (a, b) = v.split_once(',')?;
+        Some((a.trim().parse::<f32>().ok()?, b.trim().parse::<f32>().ok()?))
+    }) {
+        vista = vista.with_position([x, y]);
+    }
     let opciones = eframe::NativeOptions {
-        viewport: eframe::egui::ViewportBuilder::default()
+        viewport: vista
             .with_title("Editor de partidas · Pokémon Boundless Black 2")
             .with_inner_size([1280.0, 820.0])
             .with_min_inner_size([980.0, 640.0])

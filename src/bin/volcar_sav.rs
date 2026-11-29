@@ -87,10 +87,23 @@ fn main() {
         Some("--identidad") if a.len() == 3 => {
             let orig = std::fs::read(&a[2]).expect("no se puede leer");
             let mut s = abrir(&a[2]);
-            let (out, cambios) = s.exportar();
+            let (out, cambios) = s.exportar().unwrap_or_else(|e| { eprintln!("{e}"); exit(4) });
             let dif = orig.iter().zip(&out).filter(|(x, y)| x != y).count();
             println!("Bloques reescritos: {cambios} | bytes distintos: {dif}");
             exit(if dif == 0 && cambios == 0 { 0 } else { 2 });
+        }
+        Some("--reparar") if a.len() == 4 => {
+            // Recalcula CRC y resúmenes SHA-256 de Boundless sin cambiar nada más
+            let mut s = abrir(&a[2]);
+            let avisos = s.avisos.clone();
+            let (out, _) = s.exportar().unwrap_or_else(|e| { eprintln!("{e}"); exit(4) });
+            std::fs::write(&a[3], &out).expect("no se puede escribir");
+            for x in avisos {
+                println!("Antes: {x}");
+            }
+            let s2 = abrir(&a[3]);
+            println!("Después: {} aviso(s)", s2.avisos.len());
+            exit(if s2.avisos.is_empty() { 0 } else { 3 });
         }
         Some("--prueba") if a.len() == 4 => {
             let mut s = abrir(&a[2]);
@@ -126,7 +139,7 @@ fn main() {
                 p.set_pp(3, pp);
                 p.actualizar_equipo(&d);
             }
-            let (out, cambios) = s.exportar();
+            let (out, cambios) = s.exportar().unwrap_or_else(|e| { eprintln!("{e}"); exit(4) });
             std::fs::write(&a[3], &out).expect("no se puede escribir");
             println!("Guardado {} ({} bloques reescritos). Releyendo...\n", a[3], cambios);
             let s2 = abrir(&a[3]);
