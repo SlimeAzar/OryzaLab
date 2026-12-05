@@ -4,6 +4,7 @@
 mod app;
 mod editor;
 mod mochila;
+mod showdown;
 mod widgets;
 
 fn main() -> eframe::Result<()> {

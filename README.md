@@ -17,15 +17,19 @@ y más moderna. **No comprueba la legalidad de nada.**
     hueco → **Colocar** (o pulses *Colocar en …*). Clic derecho → **Borrar** lo quita.
   - La cabecera indica de qué hueco es la copia y si tiene *cambios sin colocar*.
     *Descartar cambios* la devuelve a como se cargó.
-  - *Nuevo Pokémon → Cargar en el editor* crea uno para colocarlo donde quieras.
-  - Arrastrar un Pokémon a otro hueco lo mueve o lo intercambia.
+  - Para crear uno: *Herramientas → Nuevo Pokémon...*, o clic derecho en un hueco
+    vacío → *Nuevo Pokémon aquí...*.
+  - Arrastrar un Pokémon lo mueve o lo intercambia: el icono sigue al ratón y su
+    hueco queda atenuado mientras lo llevas, como en PKHeX.
 - **Distribución**, con tema oscuro o claro y sin emojis:
   - Menú *Archivo / Editar / Herramientas / Opciones*.
   - A la izquierda, pestañas verticales: *Inicio*, *Encuentro*, *Estadísticas*,
     *Movimientos*, *Cosmética* y *EO/Varios*.
   - A la derecha, *Caja* (40 cajas con su **fondo del juego**), *Equipo* y *SAV*.
   - La línea entre las dos mitades **se puede arrastrar** para dar más sitio a las
-    cajas o al editor.
+    cajas o al editor, y el ancho se mantiene al cambiar de caja o de pestaña.
+  - La **lupa (− / +)** arriba a la derecha cambia el tamaño de las casillas
+    (40 %-160 %), por ejemplo para ver la caja entera.
 - **Huecos**: icono de la ROM con sus colores reales, nivel, estrella si es shiny
   y punto si lleva objeto. Al pasar el ratón se ve la ficha: Ball, habilidad, EVs,
   IVs, naturaleza, movimientos con su icono de tipo y lugar.
@@ -40,8 +44,16 @@ y más moderna. **No comprueba la legalidad de nada.**
   - *Movimientos*: 4 movimientos con PP, Más PP y los iconos de tipo y categoría.
   - *Cosmética*: marcas y estadísticas de concurso.
   - *EO/Varios*: entrenador original, ID, ID secreto y Pokérus.
+- **Cabecera del editor**: mote, sexo y shiny arriba; debajo, especie, número de
+  la Pokédex nacional y nivel. Los iconos de tipo van bajo el icono del Pokémon.
+- **Showdown** (*Herramientas → Showdown*): importar un set desde el portapapeles
+  (va al editor para colocarlo) y exportar al portapapeles el Pokémon del editor,
+  el equipo o la caja actual. Usa los nombres oficiales completos en inglés
+  (sacados de PokéAPI). La forma no se exporta, porque Showdown la escribe en el
+  nombre («Wooper-Paldea») y el juego solo guarda su número.
 - **Opciones**: nombres en español o inglés (también cambian los iconos de tipo)
-  y tema oscuro o claro. Se recuerdan en `%APPDATA%\EditorSavBoundless\config.txt`.
+  y tema oscuro o claro. Se recuerdan, junto con la lupa, en
+  `%APPDATA%\EditorSavBoundless\config.txt`.
 - **Aviso al salir** con cambios sin guardar: *Guardar* (en el archivo abierto, con
   copia `.bak`), *No guardar* o *Cancelar*. También avisa si el editor tiene
   cambios sin colocar.
@@ -70,6 +82,15 @@ y más moderna. **No comprueba la legalidad de nada.**
    porque melonDS reescribe el `.sav` al salir.
 
 > Guarda una copia de tu partida antes de probar nada.
+
+## Memoria
+
+El editor dibuja con OpenGL (`glow`), no con wgpu: con wgpu gastaba unos 300 MB y
+ahora unos 150-170 MB. Casi todo lo que queda es el driver de la tarjeta gráfica,
+que carga cualquier programa que dibuje con ella (en un equipo con AMD son
+`atio6axx.dll` y `amdxc64.dll`). Los datos del juego ocupan unos 2 MB. PKHeX
+gasta menos porque dibuja con la API clásica de Windows (GDI), sin la tarjeta. El
+historial de Ctrl+Z solo guarda las cajas que cambian en cada paso.
 
 ## Compilar
 

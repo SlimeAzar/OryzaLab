@@ -460,6 +460,66 @@ def rom_iconos_tipo(trad, rom_boundless):
     return None, None
 
 
+# ---------------------------------------------------------------------------
+# Nombres completos en inglés (para Showdown) desde PokéAPI
+# ---------------------------------------------------------------------------
+def _norm(t):
+    t = t.lower().replace('é', 'e').replace('♀', 'f').replace('♂', 'm')
+    return ''.join(c for c in t if c.isalnum())
+
+
+def _csv_ingles(ruta):
+    import csv
+    out = {}
+    if not os.path.exists(ruta):
+        return out
+    with open(ruta, encoding='utf8') as f:
+        for fila in csv.DictReader(f):
+            if fila.get('local_language_id') == '9':
+                clave = [k for k in fila if k.endswith('_id') and k != 'local_language_id'][0]
+                out[int(fila[clave])] = fila['name']
+    return out
+
+
+def _emparejar(nombres_juego, oficiales):
+    """Para cada nombre del juego (a veces recortado a 10-12 letras) busca el
+    nombre oficial completo: primero igual sin espacios ni signos, luego por
+    prefijo único."""
+    por_norma = {}
+    for n in oficiales.values():
+        por_norma.setdefault(_norm(n), n)
+    normas = list(por_norma)
+    out = []
+    for n in nombres_juego:
+        k = _norm(n)
+        if not k:
+            out.append('')
+        elif k in por_norma:
+            out.append(por_norma[k])
+        else:
+            cands = [x for x in normas if x.startswith(k)]
+            out.append(por_norma[cands[0]] if len(cands) == 1 else n)
+    return out
+
+
+def nombres_showdown(trad, en, nacional):
+    base = os.path.join(trad, 'fuentes', 'pokeapi')
+    esp = _csv_ingles(os.path.join(base, 'pokemon_species_names.csv'))
+    sd_esp = []
+    nac = []
+    for i, n in enumerate(en['especies']):
+        num = i if i < 650 else nacional.get(i, 0)
+        nac.append(num)
+        sd_esp.append(esp.get(num, n) if num else n)
+    return {
+        'especies': sd_esp,
+        'movimientos': _emparejar(en['movimientos'], _csv_ingles(os.path.join(base, 'move_names.csv'))),
+        'habilidades': _emparejar(en['habilidades'], _csv_ingles(os.path.join(base, 'ability_names.csv'))),
+        'objetos': _emparejar(en['objetos'], _csv_ingles(os.path.join(base, 'item_names.csv'))),
+        'naturalezas': en['naturalezas'],
+    }, nac
+
+
 def main():
     rom_ruta = sys.argv[1] if len(sys.argv) > 1 else ROM_DEF
     trad = sys.argv[2] if len(sys.argv) > 2 else TRAD_DEF
@@ -482,6 +542,9 @@ def main():
         'paletas': paletas,
         'formas_icono': formas,
     }
+    sd, nac = nombres_showdown(trad, en, nacional)
+    datos['showdown'] = sd
+    datos['nacional'] = nac
     os.makedirs(os.path.join(RAIZ, 'datos'), exist_ok=True)
     with open(os.path.join(RAIZ, 'datos', 'juego.json'), 'w', encoding='utf8') as f:
         json.dump(datos, f, ensure_ascii=False, separators=(',', ':'))

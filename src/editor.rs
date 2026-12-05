@@ -263,7 +263,7 @@ pub fn encuentro(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5)
         });
         ui.end_row();
 
-        etiqueta(ui, "Nivel:");
+        etiqueta(ui, "Nivel de encuentro:");
         ui.horizontal(|ui| {
             let mut nv = pk.nivel_encuentro();
             if arrastre_u8(ui, &mut nv, 0, 100) {

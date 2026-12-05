@@ -184,6 +184,20 @@ struct Bruto {
     paletas: Vec<u8>,
     #[serde(default)]
     formas_icono: Vec<[u16; 3]>,
+    #[serde(default)]
+    showdown: Option<NombresShowdown>,
+    #[serde(default)]
+    nacional: Vec<u16>,
+}
+
+/// Nombres oficiales completos en inglés (los del juego van recortados).
+#[derive(Deserialize, Clone, Default)]
+pub struct NombresShowdown {
+    pub especies: Vec<String>,
+    pub movimientos: Vec<String>,
+    pub habilidades: Vec<String>,
+    pub objetos: Vec<String>,
+    pub naturalezas: Vec<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -205,6 +219,10 @@ pub struct Datos {
     pub paletas: Vec<u8>,
     /// Formas añadidas por Boundless: (especie, forma) -> número de icono
     pub formas_icono: HashMap<(u16, u8), usize>,
+    /// Nombres completos en inglés para Showdown
+    pub sd: NombresShowdown,
+    /// Número de la Pokédex nacional de cada especie (0 si no tiene)
+    pub nacional: Vec<u16>,
 }
 
 impl Datos {
@@ -227,6 +245,8 @@ impl Datos {
             n_iconos: b.iconos,
             paletas: b.paletas,
             formas_icono: b.formas_icono.iter().map(|f| ((f[0], f[1] as u8), f[2] as usize)).collect(),
+            sd: b.showdown.unwrap_or_default(),
+            nacional: b.nacional,
         }
     }
 
