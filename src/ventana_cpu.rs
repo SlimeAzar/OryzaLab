@@ -79,6 +79,9 @@ impl Ejecutor {
             .with_title(self.op.titulo.clone())
             .with_inner_size(LogicalSize::new(self.op.tam[0] as f64, self.op.tam[1] as f64))
             .with_min_inner_size(LogicalSize::new(self.op.tam_min[0] as f64, self.op.tam_min[1] as f64));
+        if let Ok(i) = winit::window::Icon::from_rgba(crate::ICONO_64.to_vec(), 64, 64) {
+            attrs = attrs.with_window_icon(Some(i));
+        }
         if let Some(p) = self.op.pos {
             attrs = attrs.with_position(LogicalPosition::new(p[0] as f64, p[1] as f64));
         }

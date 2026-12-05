@@ -1,9 +1,47 @@
-# Editor de partidas de Pokémon Boundless Black 2
+<p align="center">
+  <img src="assets/logo.svg" width="128" alt="Logo de OryzaLab">
+</p>
 
-Editor de escritorio (Rust + egui) para los `.sav` de **Pokémon Boundless Black 2**
-(hack de Pokémon Negro 2 USA, código `IMWE`) guardados con **melonDS**.
-Está pensado para hacer pruebas, al estilo de PKHeX pero con una interfaz oscura
-y más moderna. **No comprueba la legalidad de nada.**
+<h1 align="center">OryzaLab</h1>
+
+<p align="center">
+  Editor de partidas para <b>Pokémon Boundless Black 2</b>, al estilo de PKHeX.
+</p>
+
+OryzaLab lleva el nombre de **Oryza**, la científica de *Pokémon Blanco y Negro*
+que investiga los sueños en Ciudad Gres.
+
+Es un editor de escritorio (Rust + egui) para los `.sav` de **Pokémon Boundless
+Black 2**, un hack de Pokémon Negro 2 USA (código `IMWE`), guardados con
+**melonDS**. Funciona como PKHeX, pero con una interfaz moderna en tema oscuro o
+claro. Está pensado para hacer pruebas: **no comprueba la legalidad de nada**.
+
+## Descargar e instalar
+
+1. Ve a [Releases](https://github.com/SlimeAzar/OryzaLab/releases) y descarga
+   `OryzaLab.exe` de la última versión.
+2. Ponlo en cualquier carpeta y ábrelo. No necesita instalación ni otras
+   librerías: es un único `.exe` para Windows 10/11.
+3. Arrastra tu `.sav` a la ventana, o usa *Archivo → Abrir*.
+
+> Guarda una copia de tu partida antes de editarla.
+
+### Actualizaciones
+
+Al abrirse, OryzaLab mira si hay una versión nueva en las releases de este
+repositorio. Si la hay, te pregunta si quieres actualizar:
+- **Actualizar ahora**: descarga la versión nueva, sustituye al `.exe` y vuelve
+  a abrir el programa con la misma partida.
+- **Ver novedades**: abre la página de la release.
+- **Más tarde**: no hace nada.
+
+También se puede comprobar a mano en *Opciones → Buscar actualizaciones*. Solo
+se consulta la API pública de GitHub con `curl.exe` (incluido en Windows); no se
+envía ningún dato.
+
+## Próximamente
+
+- **Randomizador**: aleatorizar Pokémon, movimientos, habilidades, objetos...
 
 ## Qué hace
 
@@ -53,7 +91,7 @@ y más moderna. **No comprueba la legalidad de nada.**
   nombre («Wooper-Paldea») y el juego solo guarda su número.
 - **Opciones**: nombres en español o inglés (también cambian los iconos de tipo)
   y tema oscuro o claro. Se recuerdan, junto con la lupa, en
-  `%APPDATA%\EditorSavBoundless\config.txt`.
+  `%APPDATA%\OryzaLab\config.txt`.
 - **Aviso al salir** con cambios sin guardar: *Guardar* (en el archivo abierto, con
   copia `.bak`), *No guardar* o *Cancelar*. También avisa si el editor tiene
   cambios sin colocar.
@@ -75,7 +113,7 @@ y más moderna. **No comprueba la legalidad de nada.**
 
 ## Cómo usarlo
 
-1. Ejecuta `EditorSavBoundless.exe` y arrastra el `.sav` a la ventana (como en
+1. Ejecuta `OryzaLab.exe` y arrastra el `.sav` a la ventana (como en
    PKHeX), o usa *Archivo → Abrir* o pásalo como argumento.
 2. Edita lo que quieras. El indicador «● sin guardar» avisa de los cambios.
 3. **Guardar como…** (Ctrl+S) para crear un `.sav` nuevo (es lo recomendado).
@@ -105,21 +143,31 @@ Por defecto el editor **dibuja con la CPU**, sin la tarjeta gráfica. Usa:
 - Si la ventana por CPU no se puede crear, el editor pasa solo a OpenGL.
 - El historial de Ctrl+Z solo guarda las cajas que cambian en cada paso.
 
+## Publicar una versión nueva
+
+1. Sube el número de `version` en `Cargo.toml` (por ejemplo `1.1.0`).
+2. Compila con `cargo build --release`.
+3. Crea una release en GitHub con la etiqueta `v1.1.0` y adjunta
+   `target\release\OryzaLab.exe` con ese nombre exacto.
+
+Los usuarios con una versión anterior verán el aviso la próxima vez que abran
+OryzaLab.
+
 ## Compilar
 
 Hace falta Rust estable con la herramienta MSVC (en este equipo ya está instalada
 con `rustup`, `stable-x86_64-pc-windows-msvc`).
 
 ```powershell
-cd "EditorSav_Boundless"
+cd OryzaLab
 cargo build --release
 ```
 
-Salen dos programas en `target\release\`:
+Salen dos programas en `target\release\` (el editor es `OryzaLab.exe`):
 
 | Archivo | Para qué sirve |
 |---|---|
-| `EditorSavBoundless.exe` | El editor. Es un único `.exe` independiente: el runtime de C va enlazado de forma estática (`.cargo/config.toml`) y los datos del juego van dentro. |
+| `OryzaLab.exe` | El editor. Es un único `.exe` independiente: el runtime de C va enlazado de forma estática (`.cargo/config.toml`) y los datos del juego van dentro. |
 | `volcar_sav.exe` | Herramienta de consola para comprobar partidas (ver abajo). |
 
 Pruebas automáticas: `cargo test --release --lib`.

@@ -1,8 +1,8 @@
 [package]
-name = "editor_sav_boundless"
-version = "0.1.0"
+name = "oryzalab"
+version = "1.0.0"
 edition = "2021"
-description = "Editor de partidas (.sav) para Pokémon Boundless Black 2"
+description = "OryzaLab: editor de partidas (.sav) para Pokémon Boundless Black 2"
 publish = false
 
 [lib]
@@ -11,7 +11,7 @@ path = "src/lib.rs"
 
 # Editor con interfaz gráfica
 [[bin]]
-name = "EditorSavBoundless"
+name = "OryzaLab"
 path = "src/main.rs"
 
 # Herramienta de consola para comprobar un .sav (volcado y prueba de ida y vuelta)
@@ -35,6 +35,10 @@ rfd = "0.18"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+
+[build-dependencies]
+# Icono y datos del .exe de Windows
+winresource = "0.1"
 
 [profile.release]
 opt-level = 3

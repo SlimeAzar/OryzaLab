@@ -1,6 +1,7 @@
 // En la versión final no se abre ventana de consola
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod actualizar;
 mod app;
 mod editor;
 mod mochila;
@@ -8,7 +9,10 @@ mod showdown;
 mod ventana_cpu;
 mod widgets;
 
-const TITULO: &str = "Editor de partidas · Pokémon Boundless Black 2";
+const TITULO: &str = "OryzaLab · Editor de partidas de Pokémon Boundless Black 2";
+
+/// Logo de OryzaLab (64x64 RGBA) para el icono de la ventana.
+pub static ICONO_64: &[u8] = include_bytes!("../assets/icono_64.rgba");
 
 fn posicion_pruebas() -> Option<[f32; 2]> {
     // Posición inicial opcional (útil para pruebas): EDITORSAV_POS=x,y
@@ -38,11 +42,13 @@ fn main() {
         vista = vista.with_position(p);
     }
     let opciones = eframe::NativeOptions {
-        viewport: vista.with_title(TITULO).with_inner_size([1280.0, 820.0]).with_min_inner_size([980.0, 640.0]).with_drag_and_drop(true),
+        viewport: vista
+            .with_icon(std::sync::Arc::new(eframe::egui::IconData { rgba: ICONO_64.to_vec(), width: 64, height: 64 }))
+            .with_title(TITULO).with_inner_size([1280.0, 820.0]).with_min_inner_size([980.0, 640.0]).with_drag_and_drop(true),
         ..Default::default()
     };
     let _ = eframe::run_native(
-        "EditorSavBoundless",
+        "OryzaLab",
         opciones,
         Box::new(move |cc| Ok(Box::new(app::App::new(&cc.egui_ctx, ruta_inicial, true)))),
     );

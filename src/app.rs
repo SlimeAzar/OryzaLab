@@ -110,7 +110,10 @@ const ESP_HUECO: f32 = 4.0;
 /// Preferencias que se recuerdan entre sesiones (tema e idioma).
 fn ruta_config() -> Option<PathBuf> {
     let base = std::env::var_os("APPDATA")?;
-    Some(PathBuf::from(base).join("EditorSavBoundless").join("config.txt"))
+    let nueva = PathBuf::from(&base).join("OryzaLab").join("config.txt");
+    // Si solo existe la configuración de antes del cambio de nombre, se usa esa
+    let vieja = PathBuf::from(&base).join("EditorSavBoundless").join("config.txt");
+    Some(if !nueva.exists() && vieja.exists() { vieja } else { nueva })
 }
 
 const ZOOM_MIN: f32 = 0.4;
@@ -182,6 +185,10 @@ pub struct App {
     ver_avisos: bool,
     pedir_salir: bool,
     salir_ya: bool,
+    /// Búsqueda de versión nueva en GitHub (en segundo plano)
+    busqueda: Option<std::sync::mpsc::Receiver<Result<Option<crate::actualizar::Novedad>, String>>>,
+    busqueda_manual: bool,
+    novedad: Option<crate::actualizar::Novedad>,
     /// Historial para Ctrl+Z / Ctrl+Y
     deshacer: Vec<Paso>,
     rehacer: Vec<Paso>,
@@ -191,6 +198,7 @@ pub struct App {
 
 impl App {
     pub fn new(ctx: &egui::Context, ruta: Option<String>, motor_actual_gpu: bool) -> App {
+        crate::actualizar::limpiar_restos();
         let (claro, idioma, zoom) = leer_config();
         aplicar_tema(ctx, claro);
         set_iconos_en(idioma == Idioma::En);
@@ -221,6 +229,9 @@ impl App {
             ver_avisos: false,
             pedir_salir: false,
             salir_ya: false,
+            busqueda: Some(crate::actualizar::buscar_en_segundo_plano()),
+            busqueda_manual: false,
+            novedad: None,
             deshacer: Vec::new(),
             rehacer: Vec::new(),
             pendiente: None,
@@ -707,6 +718,14 @@ impl App {
                                 ui.close();
                             }
                         });
+                        if ui.button("Buscar actualizaciones").clicked() {
+                            ui.close();
+                            self.busqueda = Some(crate::actualizar::buscar_en_segundo_plano());
+                            self.busqueda_manual = true;
+                            self.avisar("Buscando actualizaciones...", false, ahora);
+                        }
+                        ui.label(RichText::new(format!("OryzaLab {}", crate::actualizar::VERSION)).small().color(TEXTO_SUAVE()));
+                        ui.separator();
                         ui.menu_button("Tema", |ui| {
                             let ctx = ui.ctx().clone();
                             if ui.radio(!self.claro, "Oscuro").clicked() {
@@ -1245,8 +1264,20 @@ impl App {
 
     fn bienvenida(&mut self, ui: &mut egui::Ui, ahora: f64) {
         ui.vertical_centered(|ui| {
-            ui.add_space(ui.available_height() * 0.25);
-            ui.label(RichText::new("Editor de partidas de Boundless Black 2").heading().strong());
+            ui.add_space(ui.available_height() * 0.15);
+            // Logo de OryzaLab
+            let id = egui::Id::unique("logo_oryzalab");
+            let tex = ui.ctx().data(|d| d.get_temp::<egui::TextureHandle>(id)).unwrap_or_else(|| {
+                let img = egui::ColorImage::from_rgba_unmultiplied([128, 128], include_bytes!("../assets/icono_128.rgba"));
+                let t = ui.ctx().load_texture("logo", img, egui::TextureOptions::LINEAR);
+                ui.ctx().data_mut(|d| d.insert_temp(id, t.clone()));
+                t
+            });
+            ui.image((tex.id(), vec2(128.0, 128.0)));
+            ui.add_space(8.0);
+            ui.label(RichText::new("OryzaLab").size(30.0).strong());
+            ui.label(RichText::new("Editor de partidas de Pokémon Boundless Black 2").heading());
+            ui.label(RichText::new(format!("Versión {}", crate::actualizar::VERSION)).small().color(TEXTO_SUAVE()));
             ui.add_space(6.0);
             ui.label(RichText::new("Abre el .sav de melonDS (1 MB) o arrástralo a esta ventana. El archivo no se toca hasta que guardes.").color(TEXTO_SUAVE()));
             ui.add_space(16.0);
@@ -1327,6 +1358,87 @@ impl App {
         }
     }
 
+    /// Resultado de la búsqueda de versión nueva y ventana de aviso.
+    fn ventana_actualizacion(&mut self, ctx: &egui::Context, ahora: f64) {
+        if let Some(rx) = &self.busqueda {
+            match rx.try_recv() {
+                Ok(r) => {
+                    self.busqueda = None;
+                    match r {
+                        Ok(Some(n)) => self.novedad = Some(n),
+                        Ok(None) if self.busqueda_manual => {
+                            self.avisar(format!("Tienes la última versión (OryzaLab {}).", crate::actualizar::VERSION), false, ahora)
+                        }
+                        Err(e) if self.busqueda_manual => self.avisar(format!("No se han podido buscar actualizaciones: {e}"), true, ahora),
+                        _ => {}
+                    }
+                    self.busqueda_manual = false;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => ctx.request_repaint_after(std::time::Duration::from_millis(500)),
+                Err(_) => self.busqueda = None,
+            }
+        }
+        let Some(n) = self.novedad.clone() else { return };
+        let mut accion = 0; // 1 actualizar, 2 ver novedades, 3 más tarde
+        let frame = egui::Frame::new()
+            .fill(PANEL())
+            .stroke(Stroke::new(1.0, BORDE()))
+            .corner_radius(CornerRadius::same(12))
+            .inner_margin(egui::Margin::same(20));
+        egui::Window::new("Nueva versión")
+            .title_bar(false)
+            .frame(frame)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .resizable(false)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                ui.set_width(440.0);
+                ui.label(RichText::new(format!("Hay una versión nueva de OryzaLab: {}", n.version)).strong().size(17.0));
+                ui.label(RichText::new(format!("Tienes la {}. ¿Quieres actualizar?", crate::actualizar::VERSION)).color(TEXTO_SUAVE()));
+                if !n.notas.trim().is_empty() {
+                    ui.add_space(6.0);
+                    egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
+                        ui.label(RichText::new(n.notas.trim()).small());
+                    });
+                }
+                ui.add_space(12.0);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.add(egui::Button::new("Más tarde").min_size(vec2(100.0, 32.0))).clicked() {
+                        accion = 3;
+                    }
+                    if !n.pagina.is_empty() && ui.add(egui::Button::new("Ver novedades").min_size(vec2(120.0, 32.0))).clicked() {
+                        accion = 2;
+                    }
+                    if n.descarga.is_some() {
+                        let b = egui::Button::new(RichText::new("Actualizar ahora").strong().color(Color32::WHITE)).fill(ACENTO()).min_size(vec2(140.0, 32.0));
+                        if ui.add(b).clicked() {
+                            accion = 1;
+                        }
+                    }
+                });
+            });
+        match accion {
+            1 => {
+                if self.sav.as_ref().map(|s| s.hay_cambios()).unwrap_or(false) || self.editor_con_cambios() {
+                    self.avisar("Guarda la partida (y coloca el Pokémon del editor) antes de actualizar.", true, ahora);
+                    return;
+                }
+                let url = n.descarga.clone().unwrap_or_default();
+                self.avisar("Descargando la versión nueva...", false, ahora);
+                match crate::actualizar::instalar(&url, self.ruta.as_deref()) {
+                    Ok(()) => {
+                        self.salir_ya = true;
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                    Err(e) => self.avisar(format!("No se ha podido actualizar: {e}"), true, ahora),
+                }
+            }
+            2 => ctx.open_url(egui::OpenUrl::new_tab(n.pagina.clone())),
+            3 => self.novedad = None,
+            _ => {}
+        }
+    }
+
     fn ventanas(&mut self, ctx: &egui::Context, ahora: f64) {
         if self.ver_mochila {
             let mut abierto = true;
@@ -1362,6 +1474,7 @@ impl App {
         if self.ver_nuevo {
             self.ventana_nuevo(ctx, ahora);
         }
+        self.ventana_actualizacion(ctx, ahora);
         if self.pedir_salir {
             self.modal_salir(ctx, ahora);
         }
