@@ -83,14 +83,25 @@ y más moderna. **No comprueba la legalidad de nada.**
 
 > Guarda una copia de tu partida antes de probar nada.
 
-## Memoria
+## Memoria y motor de dibujo
 
-El editor dibuja con OpenGL (`glow`), no con wgpu: con wgpu gastaba unos 300 MB y
-ahora unos 150-170 MB. Casi todo lo que queda es el driver de la tarjeta gráfica,
-que carga cualquier programa que dibuje con ella (en un equipo con AMD son
-`atio6axx.dll` y `amdxc64.dll`). Los datos del juego ocupan unos 2 MB. PKHeX
-gasta menos porque dibuja con la API clásica de Windows (GDI), sin la tarjeta. El
-historial de Ctrl+Z solo guarda las cajas que cambian en cada paso.
+Por defecto el editor **dibuja con la CPU**, sin la tarjeta gráfica. Usa:
+- `winit` para la ventana,
+- `egui-winit` para el teclado y el ratón,
+- el rasterizador de `egui_software_backend` (paquete `hdrshot-egui-backend`,
+  licencia MIT), que solo vuelve a dibujar lo que cambia,
+- `softbuffer` para entregar la imagen a Windows.
+
+| Motor | Memoria privada | Notas |
+|---|---|---|
+| **CPU** (por defecto) | **~30 MB** | No carga el driver de la tarjeta; 0 % de CPU en reposo |
+| OpenGL (`glow`) | ~150 MB | Carga el driver (en AMD, `atio6axx.dll` y `amdxc64.dll`) |
+| wgpu (primera versión) | ~300 MB | Ya no se usa |
+
+- El motor se cambia en *Opciones → Motor de dibujo* y se aplica al reiniciar.
+- También se puede forzar al arrancar con `--gpu` o `--cpu`.
+- Si la ventana por CPU no se puede crear, el editor pasa solo a OpenGL.
+- El historial de Ctrl+Z solo guarda las cajas que cambian en cada paso.
 
 ## Compilar
 

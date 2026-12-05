@@ -5,29 +5,45 @@ mod app;
 mod editor;
 mod mochila;
 mod showdown;
+mod ventana_cpu;
 mod widgets;
 
-fn main() -> eframe::Result<()> {
-    let ruta_inicial = std::env::args().nth(1);
-    let mut vista = eframe::egui::ViewportBuilder::default();
+const TITULO: &str = "Editor de partidas · Pokémon Boundless Black 2";
+
+fn posicion_pruebas() -> Option<[f32; 2]> {
     // Posición inicial opcional (útil para pruebas): EDITORSAV_POS=x,y
-    if let Some((x, y)) = std::env::var("EDITORSAV_POS").ok().and_then(|v| {
+    std::env::var("EDITORSAV_POS").ok().and_then(|v| {
         let (a, b) = v.split_once(',')?;
-        Some((a.trim().parse::<f32>().ok()?, b.trim().parse::<f32>().ok()?))
-    }) {
-        vista = vista.with_position([x, y]);
+        Some([a.trim().parse::<f32>().ok()?, b.trim().parse::<f32>().ok()?])
+    })
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let forzar_gpu = args.iter().any(|a| a == "--gpu");
+    let forzar_cpu = args.iter().any(|a| a == "--cpu");
+    let ruta_inicial = args.into_iter().find(|a| !a.starts_with("--"));
+    let usar_gpu = forzar_gpu || (!forzar_cpu && app::motor_gpu_guardado());
+    if !usar_gpu {
+        let r = ruta_inicial.clone();
+        let op = ventana_cpu::Opciones { titulo: TITULO.into(), tam: [1280.0, 820.0], tam_min: [980.0, 640.0], pos: posicion_pruebas() };
+        match ventana_cpu::ejecutar(op, move |ctx| app::App::new(ctx, r, false)) {
+            Ok(()) => return,
+            // Si no se puede crear la ventana por CPU, se usa OpenGL
+            Err(e) => eprintln!("Motor por CPU no disponible ({e}); se usa OpenGL"),
+        }
+    }
+    let mut vista = eframe::egui::ViewportBuilder::default();
+    if let Some(p) = posicion_pruebas() {
+        vista = vista.with_position(p);
     }
     let opciones = eframe::NativeOptions {
-        viewport: vista
-            .with_title("Editor de partidas · Pokémon Boundless Black 2")
-            .with_inner_size([1280.0, 820.0])
-            .with_min_inner_size([980.0, 640.0])
-            .with_drag_and_drop(true),
+        viewport: vista.with_title(TITULO).with_inner_size([1280.0, 820.0]).with_min_inner_size([980.0, 640.0]).with_drag_and_drop(true),
         ..Default::default()
     };
-    eframe::run_native(
+    let _ = eframe::run_native(
         "EditorSavBoundless",
         opciones,
-        Box::new(move |cc| Ok(Box::new(app::App::new(cc, ruta_inicial)))),
-    )
+        Box::new(move |cc| Ok(Box::new(app::App::new(&cc.egui_ctx, ruta_inicial, true)))),
+    );
 }

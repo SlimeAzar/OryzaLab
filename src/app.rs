@@ -116,6 +116,12 @@ fn ruta_config() -> Option<PathBuf> {
 const ZOOM_MIN: f32 = 0.4;
 const ZOOM_MAX: f32 = 1.6;
 
+/// ¿Se eligió el motor OpenGL (GPU) en Opciones? Por defecto se dibuja con la CPU.
+pub fn motor_gpu_guardado() -> bool {
+    let txt = ruta_config().and_then(|r| std::fs::read_to_string(r).ok()).unwrap_or_default();
+    txt.lines().any(|l| l.trim() == "motor=gpu")
+}
+
 fn leer_config() -> (bool, Idioma, f32) {
     let txt = ruta_config().and_then(|r| std::fs::read_to_string(r).ok()).unwrap_or_default();
     let claro = txt.lines().any(|l| l.trim() == "tema=claro");
@@ -124,7 +130,7 @@ fn leer_config() -> (bool, Idioma, f32) {
     (claro, if en { Idioma::En } else { Idioma::Es }, zoom)
 }
 
-fn guardar_config(claro: bool, idioma: Idioma, zoom: f32) {
+fn guardar_config(claro: bool, idioma: Idioma, zoom: f32, gpu: bool) {
     if let Some(r) = ruta_config() {
         if let Some(d) = r.parent() {
             let _ = std::fs::create_dir_all(d);
@@ -132,9 +138,10 @@ fn guardar_config(claro: bool, idioma: Idioma, zoom: f32) {
         let _ = std::fs::write(
             r,
             format!(
-                "tema={}\nidioma={}\nzoom={zoom:.1}\n",
+                "tema={}\nidioma={}\nzoom={zoom:.1}\nmotor={}\n",
                 if claro { "claro" } else { "oscuro" },
-                if idioma == Idioma::En { "en" } else { "es" }
+                if idioma == Idioma::En { "en" } else { "es" },
+                if gpu { "gpu" } else { "cpu" }
             ),
         );
     }
@@ -146,6 +153,9 @@ pub struct App {
     claro: bool,
     /// Tamaño de las casillas de la caja (lupa + / -)
     zoom: f32,
+    /// Motor elegido para el próximo arranque y motor con el que se dibuja ahora
+    motor_gpu: bool,
+    motor_actual_gpu: bool,
     /// Ventana "Nuevo Pokémon" y hueco donde crearlo
     ver_nuevo: bool,
     nuevo_destino: Option<Sel>,
@@ -180,15 +190,17 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>, ruta: Option<String>) -> App {
+    pub fn new(ctx: &egui::Context, ruta: Option<String>, motor_actual_gpu: bool) -> App {
         let (claro, idioma, zoom) = leer_config();
-        aplicar_tema(&cc.egui_ctx, claro);
+        aplicar_tema(ctx, claro);
         set_iconos_en(idioma == Idioma::En);
         let mut app = App {
             datos: Box::leak(Box::new(Datos::cargar())),
             idioma,
             claro,
             zoom,
+            motor_gpu: motor_gpu_guardado(),
+            motor_actual_gpu,
             ver_nuevo: false,
             nuevo_destino: None,
             sav: None,
@@ -228,13 +240,13 @@ impl App {
         self.claro = claro;
         aplicar_tema(ctx, claro);
         self.iconos = Iconos::default();
-        guardar_config(self.claro, self.idioma, self.zoom);
+        guardar_config(self.claro, self.idioma, self.zoom, self.motor_gpu);
     }
 
     fn cambiar_idioma(&mut self, idioma: Idioma) {
         self.idioma = idioma;
         set_iconos_en(idioma == Idioma::En);
-        guardar_config(self.claro, self.idioma, self.zoom);
+        guardar_config(self.claro, self.idioma, self.zoom, self.motor_gpu);
     }
 
     // ------------------------------------------------------------------
@@ -681,6 +693,20 @@ impl App {
                                 ui.close();
                             }
                         });
+                        ui.menu_button("Motor de dibujo", |ui| {
+                            let actual = if self.motor_actual_gpu { "OpenGL (GPU)" } else { "CPU" };
+                            ui.label(RichText::new(format!("Ahora: {actual}. El cambio se aplica al reiniciar.")).small().color(TEXTO_SUAVE()));
+                            if ui.radio(!self.motor_gpu, "CPU (gasta menos memoria)").clicked() {
+                                self.motor_gpu = false;
+                                guardar_config(self.claro, self.idioma, self.zoom, self.motor_gpu);
+                                ui.close();
+                            }
+                            if ui.radio(self.motor_gpu, "OpenGL (usa la tarjeta gráfica)").clicked() {
+                                self.motor_gpu = true;
+                                guardar_config(self.claro, self.idioma, self.zoom, self.motor_gpu);
+                                ui.close();
+                            }
+                        });
                         ui.menu_button("Tema", |ui| {
                             let ctx = ui.ctx().clone();
                             if ui.radio(!self.claro, "Oscuro").clicked() {
@@ -914,7 +940,7 @@ impl App {
                 if cambiar != 0.0 {
                     self.zoom = ((self.zoom + cambiar) * 10.0).round() / 10.0;
                     self.zoom = self.zoom.clamp(ZOOM_MIN, ZOOM_MAX);
-                    guardar_config(self.claro, self.idioma, self.zoom);
+                    guardar_config(self.claro, self.idioma, self.zoom, self.motor_gpu);
                 }
             });
         });
@@ -1341,6 +1367,13 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.dibujar(ui);
+    }
+}
+
+impl App {
+    /// Dibuja toda la ventana (lo usan los dos motores: CPU y OpenGL).
+    pub fn dibujar(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let ahora = ctx.input(|i| i.time);
 
