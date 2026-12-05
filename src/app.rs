@@ -1305,7 +1305,8 @@ impl App {
         let maximizada = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
         egui::Panel::top("titulo")
             .exact_size(42.0)
-            .frame(egui::Frame::new().fill(FONDO()).inner_margin(egui::Margin { left: 10, right: 0, top: 0, bottom: 0 }))
+            .show_separator_line(false)
+            .frame(egui::Frame::new().fill(BARRA()).inner_margin(egui::Margin { left: 10, right: 0, top: 0, bottom: 0 }))
             .show(ui, |ui| {
                 let barra = ui.max_rect();
                 // El fondo de la barra sirve para mover la ventana (y doble clic: maximizar)
@@ -1326,14 +1327,36 @@ impl App {
                     ui.add_space(4.0);
                     ui.image((tex.id(), vec2(24.0, 24.0))).on_hover_text("OryzaLab");
                     ui.add_space(10.0);
-                    // Pestañas
+                    // Pestañas como las de un navegador: la abierta tiene el color del
+                    // contenido y baja hasta el borde, así queda unida a él
+                    ui.spacing_mut().item_spacing.x = 2.0;
                     for (s, t) in [(Seccion::Editor, "Editor"), (Seccion::Randomizer, "Randomizer"), (Seccion::Ayuda, "Ayuda")] {
                         let activa = self.seccion == s;
-                        let texto = RichText::new(t).size(14.0).color(if activa { TEXTO() } else { TEXTO_SUAVE() });
-                        let b = egui::Button::new(texto).fill(if activa { TARJETA() } else { Color32::TRANSPARENT }).stroke(if activa { Stroke::new(1.0, BORDE()) } else { Stroke::NONE }).corner_radius(CornerRadius::same(7)).min_size(vec2(96.0, 30.0));
-                        let r = ui.add(b);
-                        sobre_boton |= r.hovered();
-                        if r.clicked() {
+                        let (r, resp) = ui.allocate_exact_size(vec2(118.0, barra.height()), Sense::click());
+                        sobre_boton |= resp.hovered();
+                        let forma = egui::Rect::from_min_max(egui::pos2(r.left(), barra.top() + 7.0), egui::pos2(r.right(), barra.bottom()));
+                        let p = ui.painter();
+                        if activa {
+                            p.rect_filled(forma, CornerRadius { nw: 9, ne: 9, sw: 0, se: 0 }, FONDO());
+                            // Esquinas curvas hacia fuera en la base (como en los navegadores)
+                            let rad = 8.0;
+                            for (x, signo) in [(forma.left(), -1.0f32), (forma.right(), 1.0)] {
+                                let esquina = egui::Rect::from_min_size(egui::pos2(if signo < 0.0 { x - rad } else { x }, forma.bottom() - rad), vec2(rad, rad));
+                                p.rect_filled(esquina, CornerRadius::ZERO, FONDO());
+                                let centro = egui::pos2(x + signo * rad, forma.bottom() - rad);
+                                p.circle_filled(centro, rad, BARRA());
+                            }
+                        } else if resp.hovered() {
+                            p.rect_filled(forma.shrink2(vec2(2.0, 0.0)).with_max_y(forma.bottom() - 5.0), CornerRadius::same(7), TARJETA_HOVER().gamma_multiply(0.6));
+                        }
+                        p.text(
+                            forma.center() - vec2(0.0, if activa { 0.0 } else { 2.0 }),
+                            egui::Align2::CENTER_CENTER,
+                            t,
+                            egui::FontId::proportional(14.0),
+                            if activa { TEXTO() } else { TEXTO_SUAVE() },
+                        );
+                        if resp.clicked() {
                             self.seccion = s;
                         }
                     }
@@ -1608,8 +1631,8 @@ impl App {
                 ui.label(RichText::new(format!("Tienes la {}. ¿Quieres actualizar?", crate::actualizar::VERSION)).color(TEXTO_SUAVE()));
                 if !n.notas.trim().is_empty() {
                     ui.add_space(6.0);
-                    egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
-                        ui.label(RichText::new(n.notas.trim()).small());
+                    egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
+                        notas_markdown(ui, n.notas.trim());
                     });
                 }
                 ui.add_space(12.0);
@@ -1797,5 +1820,66 @@ impl App {
                 ctx.request_repaint_after(std::time::Duration::from_millis(500));
             }
         }
+    }
+}
+
+/// Muestra las notas de una release (markdown de GitHub) sin los símbolos:
+/// títulos `##`, viñetas `-`, citas `>`, **negrita** y `código`.
+fn notas_markdown(ui: &mut egui::Ui, texto: &str) {
+    use egui::text::{LayoutJob, TextFormat};
+    // La fuente no tiene «→»: se cambia por «›»
+    let texto = texto.replace('→', "›");
+    for linea in texto.lines() {
+        let l = linea.trim_end();
+        if l.trim().is_empty() {
+            ui.add_space(4.0);
+            continue;
+        }
+        let t = l.trim_start();
+        if let Some(titulo) = t.strip_prefix('#').map(|x| x.trim_start_matches('#').trim()) {
+            ui.add_space(2.0);
+            ui.label(RichText::new(titulo.replace("**", "")).strong().size(14.0).color(TEXTO()));
+            continue;
+        }
+        let (prefijo, resto, suave) = if let Some(r) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")) {
+            ("•  ", r, false)
+        } else if let Some(r) = t.strip_prefix('>') {
+            ("", r.trim_start(), true)
+        } else {
+            ("", t, false)
+        };
+        let normal = TextFormat { font_id: egui::FontId::proportional(12.5), color: if suave { TEXTO_SUAVE() } else { TEXTO() }, ..Default::default() };
+        let negrita = TextFormat { color: ACENTO(), ..normal.clone() };
+        let codigo = TextFormat { font_id: egui::FontId::monospace(11.5), background: TARJETA(), ..normal.clone() };
+        let mut job = LayoutJob::default();
+        job.wrap.max_width = ui.available_width();
+        job.append(prefijo, 0.0, normal.clone());
+        let (mut en_negrita, mut en_codigo) = (false, false);
+        let mut trozo = String::new();
+        let mut chars = resto.chars().peekable();
+        let volcar = |job: &mut LayoutJob, trozo: &mut String, n: bool, c: bool| {
+            if !trozo.is_empty() {
+                let f = if c { codigo.clone() } else if n { negrita.clone() } else { normal.clone() };
+                job.append(trozo, 0.0, f);
+                trozo.clear();
+            }
+        };
+        while let Some(ch) = chars.next() {
+            if ch == '`' {
+                volcar(&mut job, &mut trozo, en_negrita, en_codigo);
+                en_codigo = !en_codigo;
+            } else if ch == '*' && !en_codigo && chars.peek() == Some(&'*') {
+                chars.next();
+                volcar(&mut job, &mut trozo, en_negrita, en_codigo);
+                en_negrita = !en_negrita;
+            } else if ch == '*' && !en_codigo {
+                // *cursiva*: se quita el asterisco
+                volcar(&mut job, &mut trozo, en_negrita, en_codigo);
+            } else {
+                trozo.push(ch);
+            }
+        }
+        volcar(&mut job, &mut trozo, en_negrita, en_codigo);
+        ui.label(job);
     }
 }

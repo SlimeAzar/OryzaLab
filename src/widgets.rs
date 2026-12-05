@@ -33,6 +33,9 @@ macro_rules! color {
     };
 }
 color!(FONDO, (13, 20, 34), (232, 237, 245));
+// Barra superior: un poco más oscura que el contenido, para que la pestaña
+// abierta (del color del contenido) se vea unida a él
+color!(BARRA, (8, 13, 24), (212, 221, 234));
 color!(PANEL, (18, 27, 45), (245, 248, 252));
 color!(TARJETA, (25, 37, 60), (255, 255, 255));
 color!(TARJETA_HOVER, (33, 49, 78), (222, 232, 248));
