@@ -6,14 +6,37 @@ use std::collections::HashMap;
 
 static JSON: &str = include_str!("../datos/juego.json");
 static ICONOS: &[u8] = include_bytes!("../datos/iconos.bin");
-/// Iconos de tipo (18) y de categoría (Estado, Físico, Especial): 32x16 RGBA
+/// Iconos de tipo (18) y de categoría (Estado, Físico, Especial): 32x16 RGBA.
+/// Primero los 21 en español y luego los 21 en inglés.
 static TIPOS: &[u8] = include_bytes!("../datos/tipos.bin");
 pub const N_ICONOS_TIPO: usize = 21;
+/// Fondos de caja (24): interior de 156x115 RGBA
+static FONDOS: &[u8] = include_bytes!("../datos/fondos.bin");
+pub const FONDO_W: usize = 156;
+pub const FONDO_H: usize = 115;
+/// Iconos de las Poké Balls (objetos 1-16): 32x32 RGBA
+static BALLS: &[u8] = include_bytes!("../datos/balls.bin");
 
 /// Píxeles RGBA (32x16) del icono de tipo `i` (0-17) o de categoría (18 + cat).
-pub fn icono_tipo(i: usize) -> Option<&'static [u8]> {
+pub fn icono_tipo(i: usize, idioma: Idioma) -> Option<&'static [u8]> {
     let t = 32 * 16 * 4;
+    let i = i + if idioma == Idioma::En { N_ICONOS_TIPO } else { 0 };
     TIPOS.get(i * t..(i + 1) * t)
+}
+
+pub fn fondo_caja(i: usize) -> Option<&'static [u8]> {
+    let t = FONDO_W * FONDO_H * 4;
+    FONDOS.get(i * t..(i + 1) * t)
+}
+
+/// Icono de la Ball `b` (1-16).
+pub fn icono_ball(b: u8) -> Option<&'static [u8]> {
+    let t = 32 * 32 * 4;
+    let i = (b as usize).checked_sub(1)?;
+    if i >= 16 {
+        return None;
+    }
+    BALLS.get(i * t..(i + 1) * t)
 }
 
 /// Bytes de cada icono: 32x32 píxeles, 4 bits por píxel.
@@ -27,7 +50,94 @@ pub struct Nombres {
     pub objetos: Vec<String>,
     pub naturalezas: Vec<String>,
     pub tipos: Vec<String>,
+    /// Lugares: códigos 0.., 30000 + i, 40001 + i y 60001 + i
+    #[serde(default)]
+    pub lugares: Vec<String>,
+    #[serde(default)]
+    pub lugares3: Vec<String>,
+    #[serde(default)]
+    pub lugares4: Vec<String>,
+    #[serde(default)]
+    pub lugares6: Vec<String>,
 }
+
+impl Nombres {
+    /// Nombre de un lugar a partir de su código del PK5.
+    pub fn lugar(&self, codigo: u16) -> String {
+        let c = codigo as usize;
+        let (lista, i) = match c {
+            60001.. => (&self.lugares6, c - 60001),
+            40001.. => (&self.lugares4, c - 40001),
+            30000.. => (&self.lugares3, c - 30000),
+            _ => (&self.lugares, c),
+        };
+        match lista.get(i) {
+            Some(n) if !n.is_empty() && !n.starts_with('-') => n.clone(),
+            _ => format!("Lugar {codigo}"),
+        }
+    }
+
+    /// Todos los lugares con nombre: (código, nombre), ordenados por nombre.
+    pub fn lista_lugares(&self) -> Vec<(u16, String)> {
+        let mut v = Vec::new();
+        let mut meter = |lista: &Vec<String>, base: usize| {
+            for (i, n) in lista.iter().enumerate() {
+                if !n.is_empty() && !n.starts_with('-') && n.chars().any(|c| c.is_alphabetic()) && n.len() > 2 {
+                    v.push(((base + i) as u16, n.clone()));
+                }
+            }
+        };
+        meter(&self.lugares, 0);
+        meter(&self.lugares3, 30000);
+        meter(&self.lugares4, 40001);
+        meter(&self.lugares6, 60001);
+        v.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+        v
+    }
+}
+
+/// Juegos de origen (byte 0x5F del PK5).
+pub fn nombre_juego(v: u8, idioma: Idioma) -> &'static str {
+    let es = idioma == Idioma::Es;
+    match v {
+        1 => if es { "Zafiro" } else { "Sapphire" },
+        2 => if es { "Rubí" } else { "Ruby" },
+        3 => if es { "Esmeralda" } else { "Emerald" },
+        4 => if es { "Rojo Fuego" } else { "FireRed" },
+        5 => if es { "Verde Hoja" } else { "LeafGreen" },
+        7 => if es { "Oro HeartGold" } else { "HeartGold" },
+        8 => if es { "Plata SoulSilver" } else { "SoulSilver" },
+        10 => if es { "Diamante" } else { "Diamond" },
+        11 => if es { "Perla" } else { "Pearl" },
+        12 => if es { "Platino" } else { "Platinum" },
+        15 => "Colosseum / XD",
+        20 => if es { "Blanco" } else { "White" },
+        21 => if es { "Negro" } else { "Black" },
+        22 => if es { "Blanco 2" } else { "White 2" },
+        23 => if es { "Negro 2" } else { "Black 2" },
+        _ => "",
+    }
+}
+pub const JUEGOS: [u8; 15] = [23, 22, 21, 20, 12, 11, 10, 8, 7, 3, 2, 1, 4, 5, 15];
+
+/// Idiomas del PK5 (byte 0x17).
+pub const IDIOMAS: [(u8, &str); 7] =
+    [(1, "Japonés (JPN)"), (2, "Inglés (ENG)"), (3, "Francés (FRA)"), (4, "Italiano (ITA)"), (5, "Alemán (DEU)"), (7, "Español (ESP)"), (8, "Coreano (KOR)")];
+
+/// Tipos de encuentro (byte 0x85; solo lo usan los Pokémon de 4.ª generación).
+pub const ENCUENTROS: [(u8, &str); 11] = [
+    (0, "Ninguno (regalo / huevo)"),
+    (1, "Golpe Roca"),
+    (2, "Hierba alta"),
+    (4, "Dialga / Palkia"),
+    (5, "Cueva / Sala Origen"),
+    (7, "Surf / pesca"),
+    (9, "Edificio / Piedra Enigma"),
+    (10, "Pantano / Zona Safari"),
+    (12, "Inicial / fósil / regalo (DP)"),
+    (23, "Mundo Distorsión (Pt)"),
+    (24, "Inicial / fósil / regalo (Pt)"),
+];
 
 /// Datos personales de una especie o forma (a/0/1/6).
 #[derive(Deserialize, Clone, Debug)]

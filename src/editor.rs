@@ -1,7 +1,7 @@
 //! Pestañas del editor de un Pokémon (misma distribución que PKHeX).
 
 use crate::widgets::*;
-use boundless::datos::{Datos, Idioma};
+use boundless::datos::{nombre_juego, Datos, Idioma, ENCUENTROS, IDIOMAS, JUEGOS};
 use boundless::pk5::{Pk5, ORDEN_VISUAL};
 use eframe::egui::{self, Color32, RichText};
 
@@ -10,7 +10,7 @@ const ANCHO: f32 = 230.0;
 
 fn arrastre_u8(ui: &mut egui::Ui, v: &mut u8, min: u8, max: u8) -> bool {
     let mut x = *v as u32;
-    let r = ui.add(egui::DragValue::new(&mut x).range(min as u32..=max as u32).speed(0.3));
+    let r = ui.add(egui::DragValue::new(&mut x).clamp_existing_to_range(false).range(min as u32..=max as u32).speed(0.3));
     if r.changed() {
         *v = x as u8;
         true
@@ -79,10 +79,10 @@ pub fn inicio(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5) {
         ui.horizontal(|ui| {
             let mut e = pk.exp();
             let max = datos.exp_para_nivel(pk.especie(), 100);
-            if ui.add(egui::DragValue::new(&mut e).range(0..=max).speed(20.0)).changed() {
+            if ui.add(egui::DragValue::new(&mut e).clamp_existing_to_range(false).range(0..=max).speed(20.0)).changed() {
                 pk.set_exp(e);
             }
-            ui.label(RichText::new("Nivel:").color(TEXTO_SUAVE));
+            ui.label(RichText::new("Nivel:").color(TEXTO_SUAVE()));
             let mut nv = pk.nivel(datos);
             if arrastre_u8(ui, &mut nv, 1, 100) {
                 pk.set_exp(datos.exp_para_nivel(pk.especie(), nv));
@@ -107,7 +107,7 @@ pub fn inicio(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5) {
             if arrastre_u8(ui, &mut f, 0, 31) {
                 pk.set_forma(f);
             }
-            ui.label(RichText::new(format!("de {nformas}")).small().color(TEXTO_SUAVE));
+            ui.label(RichText::new(format!("de {nformas}")).small().color(TEXTO_SUAVE()));
         });
         ui.end_row();
 
@@ -125,7 +125,7 @@ pub fn inicio(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5) {
                 if combo_busqueda(ui, "habilidad", &mut h, &n.habilidades, ANCHO, &|i| i > 0 && n.habilidades[i] != "--") {
                     pk.set_habilidad(h);
                 }
-                ui.label(RichText::new(format!("{}", pk.habilidad())).small().color(TEXTO_SUAVE));
+                ui.label(RichText::new(format!("{}", pk.habilidad())).small().color(TEXTO_SUAVE()));
             });
             if let Some(p) = datos.personal(pk.especie(), pk.forma()) {
                 ui.horizontal_wrapped(|ui| {
@@ -149,9 +149,9 @@ pub fn inicio(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5) {
         etiqueta(ui, "Sexo:");
         ui.horizontal(|ui| {
             let s = pk.sexo();
-            for (v, g, col, tip) in [(0u8, Glifo::Macho, AZUL_MACHO, "Macho"), (1, Glifo::Hembra, ROSA_HEMBRA, "Hembra")] {
+            for (v, g, col, tip) in [(0u8, Glifo::Macho, AZUL_MACHO(), "Macho"), (1, Glifo::Hembra, ROSA_HEMBRA(), "Hembra")] {
                 let r = ui.add(egui::Button::new("").selected(s == v).min_size(egui::vec2(30.0, 24.0))).on_hover_text(tip);
-                pintar_glifo(ui.painter(), r.rect.shrink(5.0), g, if s == v { col } else { GLIFO });
+                pintar_glifo(ui.painter(), r.rect.shrink(5.0), g, if s == v { col } else { GLIFO() });
                 if r.clicked() {
                     pk.set_sexo(v);
                 }
@@ -173,7 +173,7 @@ pub fn inicio(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5) {
                 pk.set_shiny(sh);
             }
             if sh {
-                glifo(ui, Glifo::Estrella, 14.0, ORO);
+                glifo(ui, Glifo::Estrella, 14.0, ORO());
             }
         });
         ui.end_row();
@@ -191,14 +191,12 @@ pub fn inicio(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5) {
         ui.end_row();
 
         etiqueta(ui, "Idioma:");
-        ui.horizontal(|ui| {
-            let mut i = pk.idioma();
-            if arrastre_u8(ui, &mut i, 0, 8) {
-                pk.set_idioma(i);
-            }
-            let nom = match i { 1 => "JPN", 2 => "ENG", 3 => "FRA", 4 => "ITA", 5 => "DEU", 7 => "ESP", 8 => "KOR", _ => "" };
-            ui.label(RichText::new(nom).color(TEXTO_SUAVE));
-        });
+        let mut i = pk.idioma() as u16;
+        let ops: Vec<(u16, String)> = IDIOMAS.iter().map(|(c, n)| (*c as u16, n.to_string())).collect();
+        let actual = IDIOMAS.iter().find(|(c, _)| *c as u16 == i).map(|(_, n)| n.to_string()).unwrap_or(format!("Idioma {i}"));
+        if combo_codigos(ui, "idioma_pk", &mut i, &ops, actual, ANCHO) {
+            pk.set_idioma(i as u8);
+        }
         ui.end_row();
 
         etiqueta(ui, "");
@@ -210,44 +208,53 @@ pub fn inicio(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5) {
     });
 }
 
+fn fecha(ui: &mut egui::Ui, f: &mut [u8; 3]) -> bool {
+    let mut c = false;
+    c |= arrastre_u8(ui, &mut f[2], 1, 31);
+    ui.label("/");
+    c |= arrastre_u8(ui, &mut f[1], 1, 12);
+    ui.label("/ 20");
+    c |= arrastre_u8(ui, &mut f[0], 0, 99);
+    c
+}
+
 pub fn encuentro(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5) {
     let n = datos.n(idioma);
+    let lugares = n.lista_lugares();
     rejilla(ui, "encuentro", |ui| {
         etiqueta(ui, "Juego de origen:");
-        ui.horizontal(|ui| {
-            let mut v = pk.version();
-            if arrastre_u8(ui, &mut v, 0, 255) {
-                pk.set_version(v);
-            }
-            let nom = match v { 20 => "Blanco", 21 => "Negro", 22 => "Blanco 2", 23 => "Negro 2", _ => "" };
-            ui.label(RichText::new(nom).color(TEXTO_SUAVE));
-        });
+        let mut v = pk.version() as u16;
+        let ops: Vec<(u16, String)> = JUEGOS.iter().map(|&j| (j as u16, nombre_juego(j, idioma).to_string())).collect();
+        let actual = match nombre_juego(v as u8, idioma) { "" => format!("Juego {v}"), x => x.to_string() };
+        if combo_codigos(ui, "juego", &mut v, &ops, actual, ANCHO) {
+            pk.set_version(v as u8);
+        }
         ui.end_row();
 
-        etiqueta(ui, "Lugar (número):");
+        etiqueta(ui, "Lugar:");
         let mut l = pk.lugar_encuentro();
-        if ui.add(egui::DragValue::new(&mut l)).changed() {
+        let actual = n.lugar(l);
+        if combo_codigos(ui, "lugar", &mut l, &lugares, actual, ANCHO) {
             pk.set_lugar_encuentro(l);
         }
         ui.end_row();
 
         etiqueta(ui, "Ball:");
-        let mut b = pk.ball() as u16;
-        if combo_busqueda(ui, "ball", &mut b, &n.objetos, ANCHO, &|i| (1..=16).contains(&i)) && b <= 255 {
-            pk.set_ball(b as u8);
-        }
+        ui.horizontal(|ui| {
+            if let Some(t) = textura_ball(ui.ctx(), pk.ball()) {
+                ui.image((t.id(), egui::vec2(24.0, 24.0)));
+            }
+            let mut b = pk.ball() as u16;
+            if combo_busqueda(ui, "ball", &mut b, &n.objetos, ANCHO - 30.0, &|i| (1..=16).contains(&i)) && b <= 255 {
+                pk.set_ball(b as u8);
+            }
+        });
         ui.end_row();
 
         etiqueta(ui, "Fecha:");
         ui.horizontal(|ui| {
             let mut f = pk.fecha_encuentro();
-            let mut c = false;
-            c |= arrastre_u8(ui, &mut f[2], 1, 31);
-            ui.label("/");
-            c |= arrastre_u8(ui, &mut f[1], 1, 12);
-            ui.label("/ 20");
-            c |= arrastre_u8(ui, &mut f[0], 0, 99);
-            if c {
+            if fecha(ui, &mut f) {
                 pk.set_fecha_encuentro(f);
             }
             if ui.small_button("Hoy").clicked() {
@@ -268,6 +275,53 @@ pub fn encuentro(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5)
             }
         });
         ui.end_row();
+
+        etiqueta(ui, "Tipo de encuentro:");
+        let mut t = pk.tipo_encuentro() as u16;
+        let ops: Vec<(u16, String)> = ENCUENTROS.iter().map(|(c, n)| (*c as u16, n.to_string())).collect();
+        let actual = ENCUENTROS.iter().find(|(c, _)| *c as u16 == t).map(|(_, n)| n.to_string()).unwrap_or(format!("Otro ({t})"));
+        ui.horizontal(|ui| {
+            if combo_codigos(ui, "tipo_enc", &mut t, &ops, actual, ANCHO) {
+                pk.set_tipo_encuentro(t as u8);
+            }
+        })
+        .response
+        .on_hover_text("Solo lo usan los Pokémon de 4.ª generación (HGSS, Platino...)");
+        ui.end_row();
+    });
+
+    ui.add_space(10.0);
+    let mut huevo = pk.lugar_huevo() != 0;
+    if ui.checkbox(&mut huevo, "Como huevo (eclosionó de un huevo)").changed() {
+        if huevo {
+            pk.set_lugar_huevo(60002); // Pareja guardería
+            pk.set_fecha_huevo(pk.fecha_encuentro());
+        } else {
+            pk.set_lugar_huevo(0);
+            pk.set_fecha_huevo([0, 0, 0]);
+        }
+    }
+    ui.add_enabled_ui(huevo, |ui| {
+        marco(ui, |ui| {
+            titulo_seccion(ui, "Condiciones del huevo");
+            rejilla(ui, "huevo", |ui| {
+                etiqueta(ui, "Lugar:");
+                let mut l = pk.lugar_huevo();
+                let actual = if l == 0 { "(Ninguno)".into() } else { n.lugar(l) };
+                if combo_codigos(ui, "lugar_huevo", &mut l, &lugares, actual, ANCHO) {
+                    pk.set_lugar_huevo(l);
+                }
+                ui.end_row();
+                etiqueta(ui, "Fecha:");
+                ui.horizontal(|ui| {
+                    let mut f = pk.fecha_huevo();
+                    if fecha(ui, &mut f) {
+                        pk.set_fecha_huevo(f);
+                    }
+                });
+                ui.end_row();
+            });
+        });
     });
 }
 
@@ -278,7 +332,7 @@ pub fn estadisticas(ui: &mut egui::Ui, datos: &Datos, _idioma: Idioma, pk: &mut 
     let (sube, baja) = (nat / 5, nat % 5);
     egui::Grid::new("stats").num_columns(5).spacing([12.0, 7.0]).show(ui, |ui| {
         for t in ["", "Base", "IVs", "EVs", "Estadísticas"] {
-            ui.label(RichText::new(t).small().strong().color(TEXTO_SUAVE));
+            ui.label(RichText::new(t).small().strong().color(TEXTO_SUAVE()));
         }
         ui.end_row();
         for &i in ORDEN_VISUAL.iter() {
@@ -287,16 +341,20 @@ pub fn estadisticas(ui: &mut egui::Ui, datos: &Datos, _idioma: Idioma, pk: &mut 
             } else if i > 0 && sube != baja && i - 1 == baja {
                 Color32::from_rgb(130, 170, 240)
             } else {
-                TEXTO_SUAVE
+                TEXTO_SUAVE()
             };
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(RichText::new(format!("{}:", NOMBRES_STATS[i])).color(color));
             });
             // Base con color según el valor (como PKHeX), en tonos del tema
             let b = base[i] as f32;
-            let tono = Color32::from_rgb((40.0 + b * 0.35).min(110.0) as u8, (55.0 + b * 0.45).min(140.0) as u8, (90.0 + b * 0.55).min(190.0) as u8);
+            let tono = if modo_claro() {
+                Color32::from_rgb((225.0 - b * 0.45).max(150.0) as u8, (232.0 - b * 0.25).max(190.0) as u8, (250.0 - b * 0.1).max(225.0) as u8)
+            } else {
+                Color32::from_rgb((40.0 + b * 0.35).min(110.0) as u8, (55.0 + b * 0.45).min(140.0) as u8, (90.0 + b * 0.55).min(190.0) as u8)
+            };
             egui::Frame::new().fill(tono).corner_radius(4).inner_margin(egui::Margin::symmetric(8, 2)).show(ui, |ui| {
-                ui.label(RichText::new(format!("{:03}", base[i])).monospace().color(TEXTO));
+                ui.label(RichText::new(format!("{:03}", base[i])).monospace().color(TEXTO()));
             });
             let mut iv = pk.iv(i);
             if arrastre_u8(ui, &mut iv, 0, 31) {
@@ -313,15 +371,24 @@ pub fn estadisticas(ui: &mut egui::Ui, datos: &Datos, _idioma: Idioma, pk: &mut 
         let tiv: u32 = (0..6).map(|i| pk.iv(i) as u32).sum();
         let tev: u32 = (0..6).map(|i| pk.ev(i) as u32).sum();
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.label(RichText::new("Total:").color(TEXTO_SUAVE));
+            ui.label(RichText::new("Total:").color(TEXTO_SUAVE()));
         });
         ui.label(RichText::new(format!("{tb}")).monospace());
         ui.label(RichText::new(format!("{tiv}")).monospace());
-        ui.label(RichText::new(format!("{tev}")).monospace().color(if tev > 510 { AVISO } else { TEXTO }));
+        ui.label(RichText::new(format!("{tev}")).monospace().color(if tev > 510 { AVISO() } else { TEXTO() }));
         ui.label("");
         ui.end_row();
     });
     ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        let (t, pot) = pk.poder_oculto();
+        ui.label(RichText::new("Tipo del Poder Oculto:").color(TEXTO_SUAVE()));
+        insignia_tipo(ui, &Datos::nombre(&datos.n(_idioma).tipos, t as usize), t);
+        ui.label(RichText::new(format!("potencia {pot}")).color(TEXTO_SUAVE()));
+    })
+    .response
+    .on_hover_text("Se calcula con los IVs; cambia los IVs para cambiar el tipo");
+    ui.add_space(6.0);
     ui.horizontal_wrapped(|ui| {
         if ui.button("IVs a 31").clicked() {
             for i in 0..6 {
@@ -344,16 +411,16 @@ pub fn estadisticas(ui: &mut egui::Ui, datos: &Datos, _idioma: Idioma, pk: &mut 
             }
         }
     });
-    ui.label(RichText::new("Rojo: la naturaleza sube la estadística. Azul: la baja.").small().color(TEXTO_SUAVE));
+    ui.label(RichText::new("Rojo: la naturaleza sube la estadística. Azul: la baja.").small().color(TEXTO_SUAVE()));
 }
 
 pub fn movimientos(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5) {
     let n = datos.n(idioma);
     let total = n.movimientos.len();
     egui::Grid::new("movs").num_columns(4).spacing([10.0, 8.0]).show(ui, |ui| {
-        ui.label(RichText::new("Movimientos actuales").small().strong().color(TEXTO_SUAVE));
-        ui.label(RichText::new("PP").small().strong().color(TEXTO_SUAVE));
-        ui.label(RichText::new("Más").small().strong().color(TEXTO_SUAVE));
+        ui.label(RichText::new("Movimientos actuales").small().strong().color(TEXTO_SUAVE()));
+        ui.label(RichText::new("PP").small().strong().color(TEXTO_SUAVE()));
+        ui.label(RichText::new("Más").small().strong().color(TEXTO_SUAVE()));
         ui.label("");
         ui.end_row();
         for i in 0..4 {
@@ -368,7 +435,7 @@ pub fn movimientos(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk
                 if arrastre_u8(ui, &mut pp, 0, 255) {
                     pk.set_pp(i, pp);
                 }
-                ui.label(RichText::new(format!("/{}", pk.pp_maximos(datos, i))).small().color(TEXTO_SUAVE));
+                ui.label(RichText::new(format!("/{}", pk.pp_maximos(datos, i))).small().color(TEXTO_SUAVE()));
             });
             let mut up = pk.pp_up(i);
             egui::ComboBox::from_id_salt(("ppup", i)).width(40.0).selected_text(up.to_string()).show_ui(ui, |ui| {
@@ -386,7 +453,7 @@ pub fn movimientos(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk
                     insignia_categoria(ui, mv.categoria);
                     let pot = if mv.potencia > 1 { mv.potencia.to_string() } else { "-".into() };
                     let pre = if mv.precision > 0 && mv.precision <= 100 { format!("{}%", mv.precision) } else { "-".into() };
-                    ui.label(RichText::new(format!("Pot. {pot} · Prec. {pre}")).small().color(TEXTO_SUAVE));
+                    ui.label(RichText::new(format!("Pot. {pot} · Prec. {pre}")).small().color(TEXTO_SUAVE()));
                 }
             });
             ui.end_row();
@@ -412,6 +479,67 @@ pub fn movimientos(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk
     });
 }
 
+/// Dibuja una marca (círculo, triángulo, cuadrado, corazón, estrella, rombo).
+fn pintar_marca(p: &egui::Painter, r: egui::Rect, i: usize, color: Color32) {
+    use egui::{vec2, Shape, Stroke};
+    let c = r.center();
+    let s = r.width().min(r.height()) * 0.38;
+    match i {
+        0 => {
+            p.circle_filled(c, s, color);
+        }
+        1 => {
+            p.add(Shape::convex_polygon(vec![c + vec2(0.0, -s), c + vec2(s, s * 0.8), c + vec2(-s, s * 0.8)], color, Stroke::NONE));
+        }
+        2 => {
+            p.rect_filled(egui::Rect::from_center_size(c, vec2(s * 1.7, s * 1.7)), 0.0, color);
+        }
+        3 => {
+            p.circle_filled(c + vec2(-s * 0.45, -s * 0.25), s * 0.55, color);
+            p.circle_filled(c + vec2(s * 0.45, -s * 0.25), s * 0.55, color);
+            p.add(Shape::convex_polygon(vec![c + vec2(-s * 0.98, -s * 0.05), c + vec2(s * 0.98, -s * 0.05), c + vec2(0.0, s * 0.95)], color, Stroke::NONE));
+        }
+        4 => estrella(p, c, s * 1.15, color),
+        _ => {
+            p.add(Shape::convex_polygon(vec![c + vec2(0.0, -s), c + vec2(s * 0.8, 0.0), c + vec2(0.0, s), c + vec2(-s * 0.8, 0.0)], color, Stroke::NONE));
+        }
+    }
+}
+
+pub fn cosmetica(ui: &mut egui::Ui, _datos: &Datos, _idioma: Idioma, pk: &mut Pk5) {
+    marco(ui, |ui| {
+        titulo_seccion(ui, "Marcas");
+        ui.horizontal(|ui| {
+            let m = pk.marcas();
+            for i in 0..6 {
+                let activa = m & (1 << i) != 0;
+                let r = ui.add(egui::Button::new("").selected(activa).min_size(egui::vec2(34.0, 30.0)));
+                pintar_marca(ui.painter(), r.rect.shrink(6.0), i, if activa { ACENTO() } else { GLIFO().gamma_multiply(0.5) });
+                if r.clicked() {
+                    pk.set_marcas(m ^ (1 << i));
+                }
+            }
+        });
+    });
+    ui.add_space(10.0);
+    marco(ui, |ui| {
+        titulo_seccion(ui, "Estadísticas de concurso");
+        egui::Grid::new("concurso").num_columns(6).spacing([14.0, 6.0]).show(ui, |ui| {
+            for t in ["Carisma", "Belleza", "Dulzura", "Ingenio", "Dureza", "Brillo"] {
+                ui.label(RichText::new(t).small().color(TEXTO_SUAVE()));
+            }
+            ui.end_row();
+            for i in 0..6 {
+                let mut v = pk.concurso(i);
+                if arrastre_u8(ui, &mut v, 0, 255) {
+                    pk.set_concurso(i, v);
+                }
+            }
+            ui.end_row();
+        });
+    });
+}
+
 pub fn eo_varios(ui: &mut egui::Ui, _datos: &Datos, _idioma: Idioma, pk: &mut Pk5) {
     rejilla(ui, "eo", |ui| {
         etiqueta(ui, "EO:");
@@ -421,9 +549,9 @@ pub fn eo_varios(ui: &mut egui::Ui, _datos: &Datos, _idioma: Idioma, pk: &mut Pk
                 pk.set_nombre_eo(&eo);
             }
             let m = pk.eo_mujer();
-            for (v, g, col) in [(false, Glifo::Macho, AZUL_MACHO), (true, Glifo::Hembra, ROSA_HEMBRA)] {
+            for (v, g, col) in [(false, Glifo::Macho, AZUL_MACHO()), (true, Glifo::Hembra, ROSA_HEMBRA())] {
                 let r = ui.add(egui::Button::new("").selected(m == v).min_size(egui::vec2(28.0, 24.0)));
-                pintar_glifo(ui.painter(), r.rect.shrink(5.0), g, if m == v { col } else { GLIFO });
+                pintar_glifo(ui.painter(), r.rect.shrink(5.0), g, if m == v { col } else { GLIFO() });
                 if r.clicked() {
                     pk.set_eo_mujer(v);
                 }
@@ -433,14 +561,14 @@ pub fn eo_varios(ui: &mut egui::Ui, _datos: &Datos, _idioma: Idioma, pk: &mut Pk
 
         etiqueta(ui, "ID:");
         let mut t = pk.tid();
-        if ui.add(egui::DragValue::new(&mut t)).changed() {
+        if ui.add(egui::DragValue::new(&mut t).clamp_existing_to_range(false)).changed() {
             pk.set_tid(t);
         }
         ui.end_row();
 
         etiqueta(ui, "ID secreto:");
         let mut s = pk.sid();
-        if ui.add(egui::DragValue::new(&mut s)).changed() {
+        if ui.add(egui::DragValue::new(&mut s).clamp_existing_to_range(false)).changed() {
             pk.set_sid(s);
         }
         ui.end_row();
@@ -453,11 +581,11 @@ pub fn eo_varios(ui: &mut egui::Ui, _datos: &Datos, _idioma: Idioma, pk: &mut Pk
         ui.end_row();
 
         etiqueta(ui, "Valor shiny:");
-        ui.label(RichText::new(format!("{} (shiny si es menor que 8)", pk.valor_shiny())).color(TEXTO_SUAVE));
+        ui.label(RichText::new(format!("{} (shiny si es menor que 8)", pk.valor_shiny())).color(TEXTO_SUAVE()));
         ui.end_row();
 
         etiqueta(ui, "Suma de comprobación:");
-        ui.label(RichText::new(format!("{:04X}", pk.calcular_suma())).monospace().color(TEXTO_SUAVE));
+        ui.label(RichText::new(format!("{:04X}", pk.calcular_suma())).monospace().color(TEXTO_SUAVE()));
         ui.end_row();
     });
 }

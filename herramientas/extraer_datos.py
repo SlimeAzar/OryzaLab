@@ -35,6 +35,10 @@ TEXTOS = {
     'objetos': '0064',
     'naturalezas': '0027',
     'tipos': '0398',
+    'lugares': '0109',      # códigos 0..
+    'lugares3': '0112',     # códigos 30000 + i
+    'lugares4': '0110',     # códigos 40001 + i
+    'lugares6': '0111',     # códigos 60001 + i
 }
 
 
@@ -334,6 +338,114 @@ def iconos_tipo(rom):
     return bytes(out)
 
 
+def lz(d):
+    """Descompresión LZ77 de Nintendo (tipos 0x10 y 0x11)."""
+    n = d[1] | d[2] << 8 | d[3] << 16
+    out = bytearray()
+    i = 4
+    while len(out) < n:
+        fl = d[i]
+        i += 1
+        for k in range(8):
+            if len(out) >= n:
+                break
+            if fl & (0x80 >> k):
+                if d[0] == 0x10:
+                    ln = (d[i] >> 4) + 3
+                    ds = ((d[i] & 15) << 8 | d[i + 1]) + 1
+                    i += 2
+                else:
+                    ind = d[i] >> 4
+                    if ind == 0:
+                        ln = ((d[i] & 15) << 4 | d[i + 1] >> 4) + 0x11
+                        ds = ((d[i + 1] & 15) << 8 | d[i + 2]) + 1
+                        i += 3
+                    elif ind == 1:
+                        ln = ((d[i] & 15) << 12 | d[i + 1] << 4 | d[i + 2] >> 4) + 0x111
+                        ds = ((d[i + 2] & 15) << 8 | d[i + 3]) + 1
+                        i += 4
+                    else:
+                        ln = ind + 1
+                        ds = ((d[i] & 15) << 8 | d[i + 1]) + 1
+                        i += 2
+                for _ in range(ln):
+                    out.append(out[-ds])
+            else:
+                out.append(d[i])
+                i += 1
+    return bytes(out)
+
+
+def descomp(x):
+    return lz(x) if x[:1] in (b'', b'') else x
+
+
+def paleta(x):
+    o = x.find(b'TTLP')
+    n = struct.unpack_from('<I', x, o + 0x10)[0]
+    return [struct.unpack_from('<H', x, o + 0x18 + 2 * k)[0] for k in range(n // 2)]
+
+
+def rgba(c):
+    return bytes(((c & 31) * 255 // 31, ((c >> 5) & 31) * 255 // 31, ((c >> 10) & 31) * 255 // 31, 255))
+
+
+# Fondos de caja: a/1/1/7, mapa común en el 13, gráficos 14-37, paletas 38-61.
+# Se guarda solo el interior de la caja (sin marco ni cabecera).
+FONDO_X, FONDO_Y, FONDO_W, FONDO_H = 6, 38, 156, 115
+
+
+def fondos_caja(rom):
+    a = narc(rom.archivo('a/1/1/7'))
+    m = descomp(a[13])
+    o = m.find(b'NRCS')
+    w, h = struct.unpack_from('<HH', m, o + 8)
+    mapa = [struct.unpack_from('<H', m, o + 0x14 + 2 * k)[0] for k in range((w // 8) * (h // 8))]
+    out = bytearray()
+    for k in range(24):
+        g = descomp(a[14 + k])
+        og = g.find(b'RAHC')
+        tiles = g[og + 0x20:]
+        pal = paleta(a[38 + k])
+        for y in range(FONDO_Y, FONDO_Y + FONDO_H):
+            for x in range(FONDO_X, FONDO_X + FONDO_W):
+                e = mapa[(y // 8) * (w // 8) + x // 8]
+                ti, hf, vf, pn = e & 0x3FF, (e >> 10) & 1, (e >> 11) & 1, e >> 12
+                sx = 7 - x % 8 if hf else x % 8
+                sy = 7 - y % 8 if vf else y % 8
+                j = ti * 32 + sy * 4 + sx // 2
+                b = tiles[j] if j < len(tiles) else 0
+                v = (b >> 4) if sx & 1 else b & 15
+                out += rgba(pal[(pn * 16 + v) % len(pal)])
+    return bytes(out)
+
+
+# Iconos de las Poké Balls (objetos 1-16): tabla (gráfico, paleta) por
+# objeto en la RAM 0x02090D50 (ARM9), archivos de a/0/2/5.
+TABLA_ICONOS_OBJETO = 0x02090D50
+
+
+def iconos_balls(rom):
+    leer = memoria_arm9(rom)
+    a = narc(rom.archivo('a/0/2/5'))
+    out = bytearray()
+    for obj in range(1, 17):
+        cg, pl = struct.unpack('<HH', leer(TABLA_ICONOS_OBJETO + 4 * obj, 4))
+        g = a[cg][0x30:0x30 + 512]
+        pal = paleta(a[pl])
+        img = bytearray(32 * 32 * 4)
+        for t in range(16):
+            tx, ty = t % 4, t // 4
+            for i in range(32):
+                b = g[t * 32 + i]
+                for dx, v in ((0, b & 15), (1, b >> 4)):
+                    if v:
+                        px = ((ty * 8 + i // 4) * 32 + tx * 8 + (i % 4) * 2 + dx) * 4
+                        img[px:px + 4] = rgba(pal[v])
+        out += img
+    return bytes(out)
+
+
 def rom_iconos_tipo(trad, rom_boundless):
     """ROM de la que sacar los iconos de tipo: la más reciente de la
     traducción (en español, con HADA); si no hay, la de Boundless."""
@@ -377,8 +489,13 @@ def main():
         f.write(ico)
     rt, ruta_t = rom_iconos_tipo(trad, rom_ruta)
     with open(os.path.join(RAIZ, 'datos', 'tipos.bin'), 'wb') as f:
-        f.write(iconos_tipo(rt))
-    print('Iconos de tipo sacados de:', os.path.basename(ruta_t))
+        f.write(iconos_tipo(rt))      # español
+        f.write(iconos_tipo(rom))     # inglés (ROM de Boundless)
+    print('Iconos de tipo sacados de:', os.path.basename(ruta_t), '(ES) y', os.path.basename(rom_ruta), '(EN)')
+    with open(os.path.join(RAIZ, 'datos', 'fondos.bin'), 'wb') as f:
+        f.write(fondos_caja(rom))
+    with open(os.path.join(RAIZ, 'datos', 'balls.bin'), 'wb') as f:
+        f.write(iconos_balls(rom))
     print('Especies/formas:', len(datos['personal']), '| movimientos:', len(datos['movs']),
           '| objetos:', len(datos['bolsillo']), '| iconos:', n_ico,
           '| con paleta:', sum(1 for p in paletas if p < 3), '| formas Boundless:', len(formas))

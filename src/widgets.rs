@@ -5,60 +5,89 @@ use boundless::datos::Datos;
 use eframe::egui::{self, pos2, vec2, Color32, CornerRadius, Pos2, Rect, Response, RichText, Sense, Shape, Stroke, TextureHandle, Vec2};
 use std::collections::HashMap;
 
-// Paleta: todo en la misma gama de azules
-pub const FONDO: Color32 = Color32::from_rgb(13, 20, 34);
-pub const PANEL: Color32 = Color32::from_rgb(18, 27, 45);
-pub const TARJETA: Color32 = Color32::from_rgb(25, 37, 60);
-pub const TARJETA_HOVER: Color32 = Color32::from_rgb(33, 49, 78);
-pub const BORDE: Color32 = Color32::from_rgb(42, 60, 92);
-pub const ACENTO: Color32 = Color32::from_rgb(98, 148, 230);
-pub const ACENTO_SUAVE: Color32 = Color32::from_rgb(36, 60, 102);
-pub const TEXTO: Color32 = Color32::from_rgb(214, 224, 240);
-pub const TEXTO_SUAVE: Color32 = Color32::from_rgb(140, 160, 192);
-pub const GLIFO: Color32 = Color32::from_rgb(176, 192, 218);
-pub const OK: Color32 = Color32::from_rgb(120, 200, 170);
-pub const AVISO: Color32 = Color32::from_rgb(232, 196, 120);
-pub const ERROR: Color32 = Color32::from_rgb(236, 120, 130);
-pub const ORO: Color32 = Color32::from_rgb(240, 208, 110);
-pub const AZUL_MACHO: Color32 = Color32::from_rgb(110, 160, 245);
-pub const ROSA_HEMBRA: Color32 = Color32::from_rgb(240, 130, 170);
+// Paleta: todo en la misma gama de azules, en modo oscuro o claro
+static CLARO: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static ICONOS_EN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-pub fn aplicar_tema(ctx: &egui::Context) {
+pub fn modo_claro() -> bool {
+    CLARO.load(std::sync::atomic::Ordering::Relaxed)
+}
+/// Idioma de los iconos de tipo (inglés si los nombres están en inglés)
+pub fn set_iconos_en(en: bool) {
+    ICONOS_EN.store(en, std::sync::atomic::Ordering::Relaxed);
+}
+fn idioma_iconos() -> boundless::datos::Idioma {
+    if ICONOS_EN.load(std::sync::atomic::Ordering::Relaxed) {
+        boundless::datos::Idioma::En
+    } else {
+        boundless::datos::Idioma::Es
+    }
+}
+
+macro_rules! color {
+    ($n:ident, ($a:expr, $b:expr, $c:expr), ($d:expr, $e:expr, $f:expr)) => {
+        #[allow(non_snake_case)]
+        pub fn $n() -> Color32 {
+            if modo_claro() { Color32::from_rgb($d, $e, $f) } else { Color32::from_rgb($a, $b, $c) }
+        }
+    };
+}
+color!(FONDO, (13, 20, 34), (232, 237, 245));
+color!(PANEL, (18, 27, 45), (245, 248, 252));
+color!(TARJETA, (25, 37, 60), (255, 255, 255));
+color!(TARJETA_HOVER, (33, 49, 78), (222, 232, 248));
+color!(BORDE, (42, 60, 92), (196, 207, 225));
+color!(ACENTO, (98, 148, 230), (46, 100, 200));
+color!(ACENTO_SUAVE, (36, 60, 102), (204, 220, 247));
+color!(TEXTO, (214, 224, 240), (22, 30, 46));
+color!(TEXTO_SUAVE, (140, 160, 192), (86, 100, 126));
+color!(GLIFO, (176, 192, 218), (66, 86, 122));
+color!(OK, (120, 200, 170), (30, 140, 100));
+color!(AVISO, (232, 196, 120), (176, 116, 10));
+color!(ERROR, (236, 120, 130), (196, 50, 64));
+color!(ORO, (240, 208, 110), (196, 150, 20));
+color!(AZUL_MACHO, (110, 160, 245), (40, 100, 220));
+color!(ROSA_HEMBRA, (240, 130, 170), (214, 70, 130));
+
+pub fn aplicar_tema(ctx: &egui::Context, claro: bool) {
+    CLARO.store(claro, std::sync::atomic::Ordering::Relaxed);
+    // Se usa el estilo "oscuro" de egui en los dos modos y se le ponen los
+    // colores propios, para que todo cambie a la vez
     ctx.set_theme(egui::Theme::Dark);
-    let mut v = egui::Visuals::dark();
-    v.override_text_color = Some(TEXTO);
-    v.panel_fill = PANEL;
-    v.window_fill = PANEL;
-    v.extreme_bg_color = FONDO;
+    let mut v = if claro { egui::Visuals::light() } else { egui::Visuals::dark() };
+    v.override_text_color = Some(TEXTO());
+    v.panel_fill = PANEL();
+    v.window_fill = PANEL();
+    v.extreme_bg_color = FONDO();
     v.faint_bg_color = Color32::from_rgb(21, 32, 53);
-    v.code_bg_color = FONDO;
-    v.selection.bg_fill = ACENTO_SUAVE;
-    v.selection.stroke = Stroke::new(1.0, ACENTO);
-    v.hyperlink_color = ACENTO;
-    v.window_stroke = Stroke::new(1.0, BORDE);
+    v.code_bg_color = FONDO();
+    v.selection.bg_fill = ACENTO_SUAVE();
+    v.selection.stroke = Stroke::new(1.0, ACENTO());
+    v.hyperlink_color = ACENTO();
+    v.window_stroke = Stroke::new(1.0, BORDE());
     v.window_corner_radius = CornerRadius::same(10);
     v.menu_corner_radius = CornerRadius::same(6);
     let r = CornerRadius::same(5);
     for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
         w.corner_radius = r;
-        w.fg_stroke = Stroke::new(1.0, TEXTO);
+        w.fg_stroke = Stroke::new(1.0, TEXTO());
     }
-    v.widgets.noninteractive.bg_fill = PANEL;
-    v.widgets.noninteractive.weak_bg_fill = PANEL;
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDE);
-    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXTO_SUAVE);
-    v.widgets.inactive.bg_fill = TARJETA;
-    v.widgets.inactive.weak_bg_fill = TARJETA;
-    v.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDE);
-    v.widgets.inactive.fg_stroke = Stroke::new(1.0, GLIFO);
-    v.widgets.hovered.bg_fill = TARJETA_HOVER;
-    v.widgets.hovered.weak_bg_fill = TARJETA_HOVER;
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0, ACENTO);
-    v.widgets.active.bg_fill = ACENTO_SUAVE;
-    v.widgets.active.weak_bg_fill = ACENTO_SUAVE;
-    v.widgets.active.bg_stroke = Stroke::new(1.0, ACENTO);
-    v.widgets.open.bg_fill = ACENTO_SUAVE;
-    v.widgets.open.weak_bg_fill = ACENTO_SUAVE;
+    v.widgets.noninteractive.bg_fill = PANEL();
+    v.widgets.noninteractive.weak_bg_fill = PANEL();
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDE());
+    v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXTO_SUAVE());
+    v.widgets.inactive.bg_fill = TARJETA();
+    v.widgets.inactive.weak_bg_fill = TARJETA();
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDE());
+    v.widgets.inactive.fg_stroke = Stroke::new(1.0, GLIFO());
+    v.widgets.hovered.bg_fill = TARJETA_HOVER();
+    v.widgets.hovered.weak_bg_fill = TARJETA_HOVER();
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, ACENTO());
+    v.widgets.active.bg_fill = ACENTO_SUAVE();
+    v.widgets.active.weak_bg_fill = ACENTO_SUAVE();
+    v.widgets.active.bg_stroke = Stroke::new(1.0, ACENTO());
+    v.widgets.open.bg_fill = ACENTO_SUAVE();
+    v.widgets.open.weak_bg_fill = ACENTO_SUAVE();
     ctx.set_visuals_of(egui::Theme::Dark, v);
     ctx.all_styles_mut(|s| {
         s.spacing.item_spacing = Vec2::new(8.0, 6.0);
@@ -83,18 +112,34 @@ pub fn color_tipo(t: u8) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
 
-/// Textura de un icono de tipo o categoría sacado de la ROM (se guarda en
-/// la memoria de egui la primera vez).
-fn textura_tipo(ctx: &egui::Context, i: usize) -> Option<TextureHandle> {
-    let id = egui::Id::unique(("icono_tipo", i));
+/// Textura RGBA guardada en la memoria de egui (se crea la primera vez).
+fn textura_rgba(ctx: &egui::Context, clave: (&'static str, usize), w: usize, h: usize, px: Option<&[u8]>) -> Option<TextureHandle> {
+    let id = egui::Id::unique(("textura", clave.0, clave.1));
     if let Some(t) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
         return Some(t);
     }
-    let px = boundless::datos::icono_tipo(i)?;
-    let img = egui::ColorImage::from_rgba_unmultiplied([32, 16], px);
-    let t = ctx.load_texture(format!("tipo-{i}"), img, egui::TextureOptions::NEAREST);
+    let img = egui::ColorImage::from_rgba_unmultiplied([w, h], px?);
+    let t = ctx.load_texture(format!("{}-{}", clave.0, clave.1), img, egui::TextureOptions::NEAREST);
     ctx.data_mut(|d| d.insert_temp(id, t.clone()));
     Some(t)
+}
+
+/// Icono de tipo (0-17) o categoría (18 + cat) en el idioma de los nombres.
+fn textura_tipo(ctx: &egui::Context, i: usize) -> Option<TextureHandle> {
+    let idioma = idioma_iconos();
+    let clave = if idioma == boundless::datos::Idioma::En { "tipo-en" } else { "tipo-es" };
+    textura_rgba(ctx, (clave, i), 32, 16, boundless::datos::icono_tipo(i, idioma))
+}
+
+/// Icono de una Poké Ball (1-16).
+pub fn textura_ball(ctx: &egui::Context, ball: u8) -> Option<TextureHandle> {
+    textura_rgba(ctx, ("ball", ball as usize), 32, 32, boundless::datos::icono_ball(ball))
+}
+
+/// Fondo de caja del juego (0-23).
+pub fn textura_fondo(ctx: &egui::Context, i: usize) -> Option<TextureHandle> {
+    use boundless::datos::{FONDO_H, FONDO_W};
+    textura_rgba(ctx, ("fondo", i), FONDO_W, FONDO_H, boundless::datos::fondo_caja(i))
 }
 
 /// Icono de tipo del juego (en español); si falta, una etiqueta de color.
@@ -127,7 +172,7 @@ pub fn insignia_categoria(ui: &mut egui::Ui, cat: u8) {
             ui.image((tex.id(), vec2(48.0, 24.0))).on_hover_text(nombre);
         }
         None => {
-            ui.label(RichText::new(nombre).small().color(TEXTO_SUAVE));
+            ui.label(RichText::new(nombre).small().color(TEXTO_SUAVE()));
         }
     }
 }
@@ -135,20 +180,20 @@ pub fn insignia_categoria(ui: &mut egui::Ui, cat: u8) {
 /// Etiqueta alineada a la derecha, como en PKHeX.
 pub fn etiqueta(ui: &mut egui::Ui, t: &str) {
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        ui.label(RichText::new(t).color(TEXTO_SUAVE));
+        ui.label(RichText::new(t).color(TEXTO_SUAVE()));
     });
 }
 
 pub fn titulo_seccion(ui: &mut egui::Ui, t: &str) {
-    ui.label(RichText::new(t).size(12.0).strong().color(TEXTO_SUAVE));
+    ui.label(RichText::new(t).size(12.0).strong().color(TEXTO_SUAVE()));
 }
 
 pub fn marco<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     egui::Frame::new()
-        .fill(TARJETA.gamma_multiply(0.7))
+        .fill(TARJETA().gamma_multiply(0.7))
         .corner_radius(CornerRadius::same(8))
         .inner_margin(egui::Margin::same(10))
-        .stroke(Stroke::new(1.0, BORDE))
+        .stroke(Stroke::new(1.0, BORDE()))
         .show(ui, add)
         .inner
 }
@@ -282,7 +327,7 @@ pub fn glifo(ui: &mut egui::Ui, g: Glifo, tam: f32, color: Color32) -> Response 
 
 /// Botón con glifo dibujado y texto opcional.
 pub fn boton(ui: &mut egui::Ui, g: Glifo, texto: &str) -> Response {
-    boton_color(ui, g, texto, GLIFO)
+    boton_color(ui, g, texto, GLIFO())
 }
 
 pub fn boton_color(ui: &mut egui::Ui, g: Glifo, texto: &str, color: Color32) -> Response {
@@ -370,6 +415,61 @@ pub fn combo_busqueda(
             if te.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                 if let Some(&i) = filas.first() {
                     *valor = i as u16;
+                    cambiado = true;
+                    ui.close();
+                }
+            }
+        });
+    if r.inner.is_none() {
+        ui.data_mut(|d| d.remove::<String>(fid));
+    }
+    cambiado
+}
+
+/// Lista desplegable con buscador sobre pares (código, nombre).
+pub fn combo_codigos(
+    ui: &mut egui::Ui,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    valor: &mut u16,
+    opciones: &[(u16, String)],
+    actual: String,
+    ancho: f32,
+) -> bool {
+    let mut cambiado = false;
+    let id = ui.make_persistent_id(id);
+    let fid = id.with("filtro");
+    let r = egui::ComboBox::from_id_salt(id)
+        .width(ancho)
+        .height(480.0)
+        .selected_text(actual)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show_ui(ui, |ui| {
+            let primera = ui.data(|d| d.get_temp::<String>(fid)).is_none();
+            let mut f: String = ui.data(|d| d.get_temp(fid)).unwrap_or_default();
+            let te = ui.add(egui::TextEdit::singleline(&mut f).hint_text("Buscar").desired_width(ancho.max(220.0)));
+            if primera {
+                te.request_focus();
+            }
+            ui.data_mut(|d| d.insert_temp(fid, f.clone()));
+            let nf = normalizar(f.trim());
+            let filas: Vec<&(u16, String)> = opciones.iter().filter(|(c, n)| nf.is_empty() || normalizar(n).contains(&nf) || c.to_string() == nf).collect();
+            let alto = ui.text_style_height(&egui::TextStyle::Body) + 4.0;
+            egui::ScrollArea::vertical()
+                .id_salt(("filas", nf.clone()))
+                .max_height(300.0)
+                .auto_shrink([false, true])
+                .show_rows(ui, alto, filas.len(), |ui, rango| {
+                    for (c, n) in &filas[rango] {
+                        if ui.selectable_label(*c == *valor, n.as_str()).clicked() {
+                            *valor = *c;
+                            cambiado = true;
+                            ui.close();
+                        }
+                    }
+                });
+            if te.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                if let Some((c, _)) = filas.first() {
+                    *valor = *c;
                     cambiado = true;
                     ui.close();
                 }

@@ -171,6 +171,13 @@ impl Pk5 {
     pub fn ev(&self, i: usize) -> u8 { self.d[0x18 + i] }
     pub fn set_ev(&mut self, i: usize, v: u8) { self.d[0x18 + i] = v }
 
+    /// Marcas (círculo, triángulo, cuadrado, corazón, estrella, rombo)
+    pub fn marcas(&self) -> u8 { self.d[0x16] }
+    pub fn set_marcas(&mut self, v: u8) { self.d[0x16] = v }
+    /// Estadísticas de concurso: Carisma, Belleza, Dulzura, Ingenio, Dureza, Brillo
+    pub fn concurso(&self, i: usize) -> u8 { self.d[0x1E + i] }
+    pub fn set_concurso(&mut self, i: usize, v: u8) { self.d[0x1E + i] = v }
+
     pub fn movimiento(&self, i: usize) -> u16 { self.u16_(0x28 + i * 2) }
     pub fn set_movimiento(&mut self, i: usize, v: u16) { self.set_u16(0x28 + i * 2, v) }
     pub fn pp(&self, i: usize) -> u8 { self.d[0x30 + i] }
@@ -224,6 +231,12 @@ impl Pk5 {
     pub fn set_nombre_eo(&mut self, s: &str) { escribir_texto(&mut self.d[0x68..0x78], s, 7) }
     pub fn fecha_encuentro(&self) -> [u8; 3] { [self.d[0x7B], self.d[0x7C], self.d[0x7D]] }
     pub fn set_fecha_encuentro(&mut self, f: [u8; 3]) { self.d[0x7B..0x7E].copy_from_slice(&f) }
+    pub fn fecha_huevo(&self) -> [u8; 3] { [self.d[0x78], self.d[0x79], self.d[0x7A]] }
+    pub fn set_fecha_huevo(&mut self, f: [u8; 3]) { self.d[0x78..0x7B].copy_from_slice(&f) }
+    pub fn lugar_huevo(&self) -> u16 { self.u16_(0x7E) }
+    pub fn set_lugar_huevo(&mut self, v: u16) { self.set_u16(0x7E, v) }
+    pub fn tipo_encuentro(&self) -> u8 { self.d[0x85] }
+    pub fn set_tipo_encuentro(&mut self, v: u8) { self.d[0x85] = v }
     pub fn lugar_encuentro(&self) -> u16 { self.u16_(0x80) }
     pub fn set_lugar_encuentro(&mut self, v: u16) { self.set_u16(0x80, v) }
     pub fn pokerus(&self) -> u8 { self.d[0x82] }
@@ -264,6 +277,18 @@ impl Pk5 {
             (p >> 16) as u16 ^ 0x8000
         };
         self.set_pid(((alto as u32) << 16) | bajo as u32);
+    }
+
+    /// Poder Oculto: (tipo, potencia). Fórmula de 3.ª-5.ª generación con
+    /// los IVs en orden PS, Ata, Def, Vel, AtE, DfE.
+    pub fn poder_oculto(&self) -> (u8, u8) {
+        let mut t = 0u32;
+        let mut p = 0u32;
+        for i in 0..6 {
+            t |= ((self.iv(i) & 1) as u32) << i;
+            p |= (((self.iv(i) >> 1) & 1) as u32) << i;
+        }
+        ((t * 15 / 63 + 1) as u8, (p * 40 / 63 + 30) as u8)
     }
 
     pub fn pp_maximos(&self, datos: &Datos, i: usize) -> u8 {

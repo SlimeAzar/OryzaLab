@@ -54,14 +54,14 @@ pub fn mostrar(ui: &mut egui::Ui, sav: &mut Sav, datos: &Datos, idioma: Idioma, 
         titulo_seccion(ui, "Añadir objeto");
         ui.horizontal_wrapped(|ui| {
             combo_busqueda(ui, "nuevo_obj", &mut est.nuevo_objeto, &n.objetos, 240.0, &|i| i > 0 && !n.objetos[i].starts_with('?'));
-            ui.label(RichText::new("Cantidad").color(TEXTO_SUAVE));
-            ui.add(egui::DragValue::new(&mut est.nueva_cantidad).range(1..=999));
+            ui.label(RichText::new("Cantidad").color(TEXTO_SUAVE()));
+            ui.add(egui::DragValue::new(&mut est.nueva_cantidad).clamp_existing_to_range(false).range(1..=999));
             if boton(ui, Glifo::Mas, "Añadir").clicked() && est.nuevo_objeto != 0 {
                 *mensaje = Some(anadir(sav, datos, idioma, est.nuevo_objeto, est.nueva_cantidad));
             }
         });
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Atajos:").small().color(TEXTO_SUAVE));
+            ui.label(RichText::new("Atajos:").small().color(TEXTO_SUAVE()));
             for (obj, cant) in [(50u16, 99u16), (1, 10), (23, 50), (28, 50)] {
                 let t = format!("{} x{cant}", Datos::nombre(&n.objetos, obj as usize));
                 if ui.small_button(t).clicked() {
@@ -71,7 +71,7 @@ pub fn mostrar(ui: &mut egui::Ui, sav: &mut Sav, datos: &Datos, idioma: Idioma, 
         });
         let tipo = datos.bolsillo_de(est.nuevo_objeto);
         if let Some(b) = BOLSILLOS.iter().find(|b| b.3 == tipo) {
-            ui.label(RichText::new(format!("Va al bolsillo: {}", b.0)).small().color(TEXTO_SUAVE));
+            ui.label(RichText::new(format!("Va al bolsillo: {}", b.0)).small().color(TEXTO_SUAVE()));
         }
     });
     ui.add_space(8.0);
@@ -109,7 +109,7 @@ pub fn mostrar(ui: &mut egui::Ui, sav: &mut Sav, datos: &Datos, idioma: Idioma, 
         egui::Grid::new(("mochila", bi)).num_columns(4).striped(true).spacing([12.0, 6.0]).show(ui, |ui| {
             for k in 0..filas {
                 let r = &mut sav.mochila[bi][k];
-                ui.label(RichText::new(format!("{:>3}", k + 1)).monospace().color(TEXTO_SUAVE));
+                ui.label(RichText::new(format!("{:>3}", k + 1)).monospace().color(TEXTO_SUAVE()));
                 let incluir = |i: usize| i > 0 && !n.objetos[i].starts_with('?') && (todos || datos.bolsillo_de(i as u16) == tipo);
                 let mut o = r.objeto;
                 if combo_busqueda(ui, ("ranura", bi, k), &mut o, &n.objetos, 240.0, &incluir) {
@@ -119,12 +119,12 @@ pub fn mostrar(ui: &mut egui::Ui, sav: &mut Sav, datos: &Datos, idioma: Idioma, 
                     }
                 }
                 if r.objeto != 0 {
-                    ui.add(egui::DragValue::new(&mut r.cantidad).range(0..=999).prefix("x"));
+                    ui.add(egui::DragValue::new(&mut r.cantidad).clamp_existing_to_range(false).range(0..=999).prefix("x"));
                     if boton(ui, Glifo::Papelera, "").on_hover_text("Quitar").clicked() {
                         borrar = Some(k);
                     }
                 } else {
-                    ui.label(RichText::new("(hueco libre)").small().color(TEXTO_SUAVE));
+                    ui.label(RichText::new("(hueco libre)").small().color(TEXTO_SUAVE()));
                     ui.label("");
                 }
                 ui.end_row();
