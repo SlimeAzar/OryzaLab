@@ -63,6 +63,8 @@ struct Bruto {
     iconos: usize,
     #[serde(default)]
     paletas: Vec<u8>,
+    #[serde(default)]
+    formas_icono: Vec<[u16; 3]>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -82,6 +84,8 @@ pub struct Datos {
     pub n_iconos: usize,
     /// Paleta (0-2) de cada icono, si se conoce
     pub paletas: Vec<u8>,
+    /// Formas añadidas por Boundless: (especie, forma) -> número de icono
+    pub formas_icono: HashMap<(u16, u8), usize>,
 }
 
 impl Datos {
@@ -103,6 +107,7 @@ impl Datos {
             exp: b.exp,
             n_iconos: b.iconos,
             paletas: b.paletas,
+            formas_icono: b.formas_icono.iter().map(|f| ((f[0], f[1] as u8), f[2] as usize)).collect(),
         }
     }
 
@@ -174,6 +179,10 @@ impl Datos {
             _ => return None,
         };
         if forma > 0 {
+            // Formas de Boundless (megas, regionales...): tabla en 0x02204E08
+            if let Some(&i) = self.formas_icono.get(&(especie, forma)) {
+                return Some(i);
+            }
             if s == 201 {
                 return Some(685 + forma as usize - 1);
             }

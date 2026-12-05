@@ -191,6 +191,113 @@ def iconos(rom):
     return n, bytes(out)
 
 
+# ---------------------------------------------------------------------------
+# Código del juego (ARM9): paletas de los iconos y formas de Boundless
+# ---------------------------------------------------------------------------
+def blz(data):
+    """Descompresión BLZ (la del ARM9 de DS, hacia atrás)."""
+    data = bytearray(data)
+    cab, extra = struct.unpack_from('<II', data, len(data) - 8)
+    tam_cab = cab >> 24
+    tam_cod = cab & 0xFFFFFF
+    out = bytearray(len(data) + extra)
+    out[:len(data)] = data
+    src = len(data) - tam_cab
+    dst = len(out)
+    fin = len(data) - tam_cod
+    while src > fin:
+        src -= 1
+        flags = out[src]
+        for _ in range(8):
+            if src <= fin:
+                break
+            if flags & 0x80:
+                src -= 2
+                v = out[src] | (out[src + 1] << 8)
+                n = (v >> 12) + 3
+                d = (v & 0xFFF) + 3
+                for _ in range(n):
+                    dst -= 1
+                    out[dst] = out[dst + d]
+            else:
+                src -= 1
+                dst -= 1
+                out[dst] = out[src]
+            flags = (flags << 1) & 0xFF
+    return bytes(out)
+
+
+def memoria_arm9(rom):
+    """Devuelve una función leer(dirección, n) sobre la RAM que ocupa el
+    ARM9 (parte fija en 0x02004000 y bloques de autocarga, donde está el
+    código añadido por Boundless)."""
+    d = rom.d
+    off, _, ram, tam = struct.unpack_from('<IIII', d, 0x20)
+    arm9 = d[off:off + tam]
+    i = arm9.find(struct.pack('<I', 0xDEC00621))
+    mp = i - 0x1C
+    lista_ini, lista_fin, carga = struct.unpack_from('<III', arm9, mp)
+    fin_comp = struct.unpack_from('<I', arm9, mp + 0x14)[0]
+    if fin_comp:
+        n = fin_comp - ram
+        arm9 = blz(arm9[:n]) + arm9[n:]
+    zonas = [(ram, arm9)]
+    src = carga - ram
+    # Entradas de 16 bytes (SDK de DSi): dirección, tamaño, ?, bss
+    for o in range(lista_ini - ram, lista_fin - ram, 16):
+        dir_, t = struct.unpack_from('<II', arm9, o)
+        zonas.append((dir_, arm9[src:src + t]))
+        src += t
+
+    def leer(a, n):
+        for base, z in zonas[1:] + zonas[:1]:
+            if base <= a and a + n <= base + len(z):
+                return z[a - base:a - base + n]
+        raise KeyError(hex(a))
+    return leer
+
+
+# Direcciones en RAM (Boundless Black 2 v1.0 / v1.0.1)
+PAL_ORIGINAL = 0x0209054C      # 756 bytes: paleta del icono (nibble bajo)
+PAL_NUEVAS = 0x02206292        # u16 por especie 710..1085: paleta << 14 | nº nacional
+FORMAS_BOUNDLESS = 0x02204E08  # 0x133 entradas de 14 bytes
+N_FORMAS_BOUNDLESS = 0x133
+
+
+def paletas_y_formas(rom, n_iconos, personal):
+    """Paleta (0-2) de cada icono y formas añadidas por Boundless
+    [especie, forma, icono]. Visto en el código: 0x021FD110 (paleta) y
+    0x021FD0C0 (archivo de icono)."""
+    leer = memoria_arm9(rom)
+    pal = [255] * n_iconos
+    orig = leer(PAL_ORIGINAL, 756)
+    for i in range(min(685, n_iconos)):
+        pal[i] = orig[i] & 0xF
+    # Formas originales: icono 684 + fs + forma, paleta en orig[686 + fs + forma]
+    for s, p in enumerate(personal[:685]):
+        if p and p['fs'] and p['fc'] > 1:
+            for f in range(1, p['fc']):
+                ico = 684 + p['fs'] + f
+                if ico < n_iconos and 686 + p['fs'] + f < 756:
+                    pal[ico] = orig[686 + p['fs'] + f] & 0xF
+    nuevas = leer(PAL_NUEVAS, 376 * 2)
+    nacional = {}
+    for k in range(376):
+        v = struct.unpack_from('<H', nuevas, 2 * k)[0]
+        if 710 + k + 41 < n_iconos:
+            pal[710 + k + 41] = v >> 14
+        nacional[710 + k] = v & 0x3FFF
+    formas = []
+    tabla = leer(FORMAS_BOUNDLESS, 14 * N_FORMAS_BOUNDLESS)
+    for k in range(N_FORMAS_BOUNDLESS):
+        esp, forma, _, archivo, paleta = struct.unpack_from('<5H', tabla, 14 * k)
+        ico = (archivo - 8) // 2
+        formas.append([esp, forma, ico])
+        if 0 <= ico < n_iconos:
+            pal[ico] = paleta
+    return pal, formas, nacional
+
+
 def main():
     rom_ruta = sys.argv[1] if len(sys.argv) > 1 else ROM_DEF
     trad = sys.argv[2] if len(sys.argv) > 2 else TRAD_DEF
@@ -199,15 +306,19 @@ def main():
         print('Aviso: código de juego', rom.codigo, '(se esperaba IMWE)')
     en, es, usadas = cargar_nombres(trad)
     n_ico, ico = iconos(rom)
+    pers = especies(rom)
+    paletas, formas, nacional = paletas_y_formas(rom, n_ico, pers)
     datos = {
         'version': 1,
         'origen': {'rom': os.path.basename(rom_ruta), 'traducciones': usadas},
         'nombres': {'en': en, 'es': es},
-        'personal': especies(rom),
+        'personal': pers,
         'movs': movimientos(rom),
         'bolsillo': bolsillos(rom),
         'exp': experiencia(rom),
         'iconos': n_ico,
+        'paletas': paletas,
+        'formas_icono': formas,
     }
     os.makedirs(os.path.join(RAIZ, 'datos'), exist_ok=True)
     with open(os.path.join(RAIZ, 'datos', 'juego.json'), 'w', encoding='utf8') as f:
@@ -215,7 +326,8 @@ def main():
     with open(os.path.join(RAIZ, 'datos', 'iconos.bin'), 'wb') as f:
         f.write(ico)
     print('Especies/formas:', len(datos['personal']), '| movimientos:', len(datos['movs']),
-          '| objetos:', len(datos['bolsillo']), '| iconos:', n_ico)
+          '| objetos:', len(datos['bolsillo']), '| iconos:', n_ico,
+          '| con paleta:', sum(1 for p in paletas if p < 3), '| formas Boundless:', len(formas))
     print('Traducciones usadas:', ', '.join(usadas) or 'ninguna')
 
 

@@ -294,7 +294,9 @@ pub fn combo_busqueda(
     let actual = Datos::nombre(lista, *valor as usize);
     let r = egui::ComboBox::from_id_salt(id)
         .width(ancho)
-        .height(340.0)
+        // Más alto que el contenido (buscador + lista de 300 px) para que la
+        // lista desplegable no tenga su propio scroll dentro del de la lista
+        .height(480.0)
         .selected_text(actual)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .show_ui(ui, |ui| {
@@ -312,7 +314,12 @@ pub fn combo_busqueda(
                 .filter(|&i| nf.is_empty() || num == Some(i) || normalizar(&lista[i]).contains(&nf))
                 .collect();
             let alto = ui.text_style_height(&egui::TextStyle::Body) + 4.0;
-            egui::ScrollArea::vertical().max_height(300.0).auto_shrink([false, true]).show_rows(ui, alto, filas.len(), |ui, rango| {
+            // El id cambia con la búsqueda: la lista vuelve arriba al filtrar
+            egui::ScrollArea::vertical()
+                .id_salt(("filas", nf.clone()))
+                .max_height(300.0)
+                .auto_shrink([false, true])
+                .show_rows(ui, alto, filas.len(), |ui, rango| {
                 for &i in &filas[rango] {
                     let texto = format!("{}   #{}", Datos::nombre(lista, i), i);
                     if ui.selectable_label(i == *valor as usize, texto).clicked() {
