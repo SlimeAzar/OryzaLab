@@ -1,6 +1,6 @@
 [package]
 name = "oryzalab"
-version = "1.0.1"
+version = "1.0.2"
 edition = "2021"
 description = "OryzaLab: editor de partidas (.sav) para Pokémon Boundless Black 2"
 publish = false
