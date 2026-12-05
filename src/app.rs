@@ -290,7 +290,7 @@ impl App {
     }
 
     fn dialogo_abrir(&mut self, ahora: f64) {
-        let mut d = rfd::FileDialog::new().add_filter("Partida de melonDS", &["sav"]).add_filter("Todos", &["*"]);
+        let mut d = rfd::FileDialog::new().add_filter("Partida (.sav)", &["sav"]).add_filter("Todos", &["*"]);
         if let Some(dir) = self.ruta.as_ref().and_then(|r| r.parent()) {
             d = d.set_directory(dir);
         }
@@ -346,7 +346,7 @@ impl App {
             .and_then(|r| r.file_stem())
             .map(|s| format!("{} - editado.sav", s.to_string_lossy()))
             .unwrap_or_else(|| "partida editada.sav".into());
-        let mut d = rfd::FileDialog::new().add_filter("Partida de melonDS", &["sav"]).set_file_name(nombre);
+        let mut d = rfd::FileDialog::new().add_filter("Partida (.sav)", &["sav"]).set_file_name(nombre);
         if let Some(dir) = self.ruta.as_ref().and_then(|r| r.parent()) {
             d = d.set_directory(dir);
         }
@@ -1279,7 +1279,7 @@ impl App {
             ui.label(RichText::new("Editor de partidas de Pokémon Boundless Black 2").heading());
             ui.label(RichText::new(format!("Versión {}", crate::actualizar::VERSION)).small().color(TEXTO_SUAVE()));
             ui.add_space(6.0);
-            ui.label(RichText::new("Abre el .sav de melonDS (1 MB) o arrástralo a esta ventana. El archivo no se toca hasta que guardes.").color(TEXTO_SUAVE()));
+            ui.label(RichText::new("Abre tu .sav o arrástralo a esta ventana. El archivo no se toca hasta que guardes.").color(TEXTO_SUAVE()));
             ui.add_space(16.0);
             if boton(ui, Glifo::Abrir, "Abrir partida...").clicked() {
                 self.dialogo_abrir(ahora);

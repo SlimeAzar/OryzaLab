@@ -12,8 +12,7 @@ OryzaLab lleva el nombre de **Oryza**, la científica de *Pokémon Blanco y Negr
 que investiga los sueños en Ciudad Gres.
 
 Es un editor de escritorio (Rust + egui) para los `.sav` de **Pokémon Boundless
-Black 2**, un hack de Pokémon Negro 2 USA (código `IMWE`), guardados con
-**melonDS**. Funciona como PKHeX, pero con una interfaz moderna en tema oscuro o
+Black 2**, un hack de Pokémon Negro 2 USA (código `IMWE`). Funciona como PKHeX, pero con una interfaz moderna en tema oscuro o
 claro. Está pensado para hacer pruebas: **no comprueba la legalidad de nada**.
 
 ## Descargar e instalar
@@ -45,7 +44,7 @@ envía ningún dato.
 
 ## Qué hace
 
-- **Abrir y guardar** el `.sav` de 1 MB de melonDS sin corromperlo: recalcula el
+- **Abrir y guardar** el `.sav` de 1 MB sin corromperlo: recalcula el
   CRC de cada bloque cambiado y el de la tabla de sumas, respeta el cifrado de los
   Pokémon de 5.ª generación y deja iguales las dos copias de la partida.
   Si abres y guardas sin tocar nada, el archivo sale **idéntico byte a byte**.
@@ -117,9 +116,9 @@ envía ningún dato.
    PKHeX), o usa *Archivo → Abrir* o pásalo como argumento.
 2. Edita lo que quieras. El indicador «● sin guardar» avisa de los cambios.
 3. **Guardar como…** (Ctrl+S) para crear un `.sav` nuevo (es lo recomendado).
-4. En melonDS pon el `.sav` nuevo junto a la ROM con el mismo nombre que ella
-   (por ejemplo `Boundless Black 2 v1.0.1 ES - Fase 2.sav`). Cierra la ROM antes,
-   porque melonDS reescribe el `.sav` al salir.
+4. Pon el `.sav` nuevo junto a la ROM con el mismo nombre que ella (por ejemplo
+   `Boundless Black 2 v1.0.1 ES - Fase 2.sav`). Cierra el juego antes de
+   sustituirlo, para que no vuelva a escribir el `.sav` antiguo al salir.
 
 > Guarda una copia de tu partida antes de probar nada.
 
@@ -222,7 +221,7 @@ de la traducción) y con el código de la ROM. Los números son posiciones dentr
 
 | | Negro 2 / Blanco 2 | **Boundless** |
 |---|---|---|
-| Tamaño de los datos | 0x26000 | **0x362C4** (el `.sav` de melonDS es de 1 MB) |
+| Tamaño de los datos | 0x26000 | **0x362C4** (el `.sav` es de 1 MB) |
 | Copia de seguridad | — | **0xC5000** (idéntica a la principal) |
 | Cajas | 24 | **40** |
 | Tabla de sumas | 0x25F00 (74 entradas) | **0x36200 (90 entradas)** |
