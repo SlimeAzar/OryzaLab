@@ -810,9 +810,9 @@ impl App {
             }
             ui.label(RichText::new(format!("{}  ·  #{}  ·  Nv. {}", Datos::nombre(&n.especies, pk.especie() as usize), pk.especie(), pk.nivel(d))).color(TEXTO_SUAVE));
             if let Some(p) = d.personal(pk.especie(), pk.forma()) {
-                insignia_tipo(ui, &Datos::nombre(&n.tipos, p.t[0] as usize), p.t[0]);
+                insignia_tipo_tam(ui, &Datos::nombre(&n.tipos, p.t[0] as usize), p.t[0], 2.0);
                 if p.t[1] != p.t[0] {
-                    insignia_tipo(ui, &Datos::nombre(&n.tipos, p.t[1] as usize), p.t[1]);
+                    insignia_tipo_tam(ui, &Datos::nombre(&n.tipos, p.t[1] as usize), p.t[1], 2.0);
                 }
             }
         });

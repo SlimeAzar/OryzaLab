@@ -383,10 +383,10 @@ pub fn movimientos(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk
             ui.horizontal(|ui| {
                 if let Some(mv) = datos.movimiento(pk.movimiento(i)).filter(|_| pk.movimiento(i) != 0) {
                     insignia_tipo(ui, &Datos::nombre(&n.tipos, mv.tipo as usize), mv.tipo);
-                    let cat = ["Estado", "Físico", "Especial"].get(mv.categoria as usize).unwrap_or(&"?");
+                    insignia_categoria(ui, mv.categoria);
                     let pot = if mv.potencia > 1 { mv.potencia.to_string() } else { "-".into() };
                     let pre = if mv.precision > 0 && mv.precision <= 100 { format!("{}%", mv.precision) } else { "-".into() };
-                    ui.label(RichText::new(format!("{cat} · Pot. {pot} · Prec. {pre}")).small().color(TEXTO_SUAVE));
+                    ui.label(RichText::new(format!("Pot. {pot} · Prec. {pre}")).small().color(TEXTO_SUAVE));
                 }
             });
             ui.end_row();

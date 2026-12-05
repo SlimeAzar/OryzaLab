@@ -298,6 +298,56 @@ def paletas_y_formas(rom, n_iconos, personal):
     return pal, formas, nacional
 
 
+# ---------------------------------------------------------------------------
+# Iconos de tipo y de categoría (a/0/8/2)
+# ---------------------------------------------------------------------------
+# Archivos 34-51: tipos (Normal ... Siniestro, y Hada en el 51, donde la
+# traducción y Boundless la ponen); 56-58: Estado, Físico, Especial.
+# Paleta: archivo 33, tres filas de 16 colores (tabla como en la 4.ª gen.).
+FILA_TIPO = [0, 0, 1, 1, 0, 0, 2, 1, 0, 0, 1, 2, 0, 1, 1, 2, 0, 2]
+CATEGORIAS = [(56, 0), (57, 0), (58, 1)]     # Estado, Físico, Especial
+
+
+def iconos_tipo(rom):
+    """Devuelve 21 imágenes RGBA de 32x16 (18 tipos + 3 categorías)."""
+    a = narc(rom.archivo('a/0/8/2'))
+    x = a[33]
+    o = x.find(b'TTLP')
+    n = struct.unpack_from('<I', x, o + 0x10)[0]
+    pal = [struct.unpack_from('<H', x, o + 0x18 + 2 * k)[0] for k in range(n // 2)]
+    lista = [(34 + t, FILA_TIPO[t]) for t in range(18)] + CATEGORIAS
+    out = bytearray()
+    for archivo, fila in lista:
+        tiles = a[archivo][0x30:0x30 + 256]
+        img = bytearray(32 * 16 * 4)
+        for t in range(8):
+            tx, ty = t % 4, t // 4
+            for i in range(32):
+                b = tiles[t * 32 + i]
+                for dx, v in ((0, b & 15), (1, b >> 4)):
+                    if v:
+                        c = pal[fila * 16 + v]
+                        px = ((ty * 8 + i // 4) * 32 + tx * 8 + (i % 4) * 2 + dx) * 4
+                        img[px:px + 4] = bytes(((c & 31) * 255 // 31, ((c >> 5) & 31) * 255 // 31,
+                                                ((c >> 10) & 31) * 255 // 31, 255))
+        out += img
+    return bytes(out)
+
+
+def rom_iconos_tipo(trad, rom_boundless):
+    """ROM de la que sacar los iconos de tipo: la más reciente de la
+    traducción (en español, con HADA); si no hay, la de Boundless."""
+    salida = sorted(glob.glob(os.path.join(trad, 'salida', '*.nds')), key=os.path.getmtime, reverse=True)
+    for ruta in salida + [rom_boundless]:
+        try:
+            r = Rom(ruta)
+            if r.codigo == 'IMWE':
+                return r, ruta
+        except Exception:
+            pass
+    return None, None
+
+
 def main():
     rom_ruta = sys.argv[1] if len(sys.argv) > 1 else ROM_DEF
     trad = sys.argv[2] if len(sys.argv) > 2 else TRAD_DEF
@@ -325,6 +375,10 @@ def main():
         json.dump(datos, f, ensure_ascii=False, separators=(',', ':'))
     with open(os.path.join(RAIZ, 'datos', 'iconos.bin'), 'wb') as f:
         f.write(ico)
+    rt, ruta_t = rom_iconos_tipo(trad, rom_ruta)
+    with open(os.path.join(RAIZ, 'datos', 'tipos.bin'), 'wb') as f:
+        f.write(iconos_tipo(rt))
+    print('Iconos de tipo sacados de:', os.path.basename(ruta_t))
     print('Especies/formas:', len(datos['personal']), '| movimientos:', len(datos['movs']),
           '| objetos:', len(datos['bolsillo']), '| iconos:', n_ico,
           '| con paleta:', sum(1 for p in paletas if p < 3), '| formas Boundless:', len(formas))

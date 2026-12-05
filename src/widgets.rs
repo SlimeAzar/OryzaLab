@@ -83,7 +83,32 @@ pub fn color_tipo(t: u8) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
 
+/// Textura de un icono de tipo o categoría sacado de la ROM (se guarda en
+/// la memoria de egui la primera vez).
+fn textura_tipo(ctx: &egui::Context, i: usize) -> Option<TextureHandle> {
+    let id = egui::Id::unique(("icono_tipo", i));
+    if let Some(t) = ctx.data(|d| d.get_temp::<TextureHandle>(id)) {
+        return Some(t);
+    }
+    let px = boundless::datos::icono_tipo(i)?;
+    let img = egui::ColorImage::from_rgba_unmultiplied([32, 16], px);
+    let t = ctx.load_texture(format!("tipo-{i}"), img, egui::TextureOptions::NEAREST);
+    ctx.data_mut(|d| d.insert_temp(id, t.clone()));
+    Some(t)
+}
+
+/// Icono de tipo del juego (en español); si falta, una etiqueta de color.
 pub fn insignia_tipo(ui: &mut egui::Ui, nombre: &str, t: u8) {
+    insignia_tipo_tam(ui, nombre, t, 1.5);
+}
+
+pub fn insignia_tipo_tam(ui: &mut egui::Ui, nombre: &str, t: u8, escala: f32) {
+    if (t as usize) < 18 {
+        if let Some(tex) = textura_tipo(ui.ctx(), t as usize) {
+            ui.image((tex.id(), vec2(32.0 * escala, 16.0 * escala))).on_hover_text(nombre);
+            return;
+        }
+    }
     let c = color_tipo(t);
     egui::Frame::new()
         .fill(c.gamma_multiply(0.85))
@@ -92,6 +117,19 @@ pub fn insignia_tipo(ui: &mut egui::Ui, nombre: &str, t: u8) {
         .show(ui, |ui| {
             ui.label(RichText::new(nombre.to_uppercase()).color(Color32::from_rgb(14, 18, 28)).strong().size(10.5));
         });
+}
+
+/// Icono de categoría del movimiento: 0 Estado, 1 Físico, 2 Especial.
+pub fn insignia_categoria(ui: &mut egui::Ui, cat: u8) {
+    let nombre = ["Estado", "Físico", "Especial"].get(cat as usize).copied().unwrap_or("?");
+    match textura_tipo(ui.ctx(), 18 + cat as usize).filter(|_| cat < 3) {
+        Some(tex) => {
+            ui.image((tex.id(), vec2(48.0, 24.0))).on_hover_text(nombre);
+        }
+        None => {
+            ui.label(RichText::new(nombre).small().color(TEXTO_SUAVE));
+        }
+    }
 }
 
 /// Etiqueta alineada a la derecha, como en PKHeX.

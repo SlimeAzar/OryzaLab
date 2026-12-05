@@ -6,6 +6,15 @@ use std::collections::HashMap;
 
 static JSON: &str = include_str!("../datos/juego.json");
 static ICONOS: &[u8] = include_bytes!("../datos/iconos.bin");
+/// Iconos de tipo (18) y de categoría (Estado, Físico, Especial): 32x16 RGBA
+static TIPOS: &[u8] = include_bytes!("../datos/tipos.bin");
+pub const N_ICONOS_TIPO: usize = 21;
+
+/// Píxeles RGBA (32x16) del icono de tipo `i` (0-17) o de categoría (18 + cat).
+pub fn icono_tipo(i: usize) -> Option<&'static [u8]> {
+    let t = 32 * 16 * 4;
+    TIPOS.get(i * t..(i + 1) * t)
+}
 
 /// Bytes de cada icono: 32x32 píxeles, 4 bits por píxel.
 pub const TAM_ICONO: usize = 512;
