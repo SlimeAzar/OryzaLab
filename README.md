@@ -5,15 +5,15 @@
 <h1 align="center">OryzaLab</h1>
 
 <p align="center">
-  Editor de partidas para <b>Pokémon Boundless Black 2</b>, al estilo de PKHeX.
+  Editor de partidas para <b>Pokémon Boundless Black 2</b>.
 </p>
 
 OryzaLab lleva el nombre de **Oryza**, la científica de *Pokémon Blanco y Negro*
 que investiga los sueños en Ciudad Gres.
 
 Es un editor de escritorio (Rust + egui) para los `.sav` de **Pokémon Boundless
-Black 2**, un hack de Pokémon Negro 2 USA (código `IMWE`). Funciona como PKHeX, pero con una interfaz moderna en tema oscuro o
-claro. Está pensado para hacer pruebas: **no comprueba la legalidad de nada**.
+Black 2**, un hack de Pokémon Negro 2 USA (código `IMWE`), con una interfaz
+moderna en tema oscuro o claro. Está pensado para hacer pruebas: **no comprueba la legalidad de nada**.
 
 ## Descargar e instalar
 
@@ -48,8 +48,9 @@ envía ningún dato.
   CRC de cada bloque cambiado y el de la tabla de sumas, respeta el cifrado de los
   Pokémon de 5.ª generación y deja iguales las dos copias de la partida.
   Si abres y guardas sin tocar nada, el archivo sale **idéntico byte a byte**.
-- **Funciona como PKHeX**:
-  - Clic en un Pokémon (o clic derecho → **Ver**) carga una **copia** en el editor.
+- **Editar sin miedo**:
+  - Clic en un hueco solo lo selecciona. Clic derecho → **Ver** carga una **copia**
+    del Pokémon en el editor.
     Lo que cambies ahí **no toca la partida** hasta que hagas clic derecho en un
     hueco → **Colocar** (o pulses *Colocar en …*). Clic derecho → **Borrar** lo quita.
   - La cabecera indica de qué hueco es la copia y si tiene *cambios sin colocar*.
@@ -57,7 +58,7 @@ envía ningún dato.
   - Para crear uno: *Herramientas → Nuevo Pokémon...*, o clic derecho en un hueco
     vacío → *Nuevo Pokémon aquí...*.
   - Arrastrar un Pokémon lo mueve o lo intercambia: el icono sigue al ratón y su
-    hueco queda atenuado mientras lo llevas, como en PKHeX.
+    hueco queda atenuado mientras lo llevas.
 - **Distribución**, con tema oscuro o claro y sin emojis:
   - Menú *Archivo / Editar / Herramientas / Opciones*.
   - A la izquierda, pestañas verticales: *Inicio*, *Encuentro*, *Estadísticas*,
@@ -67,6 +68,8 @@ envía ningún dato.
     cajas o al editor, y el ancho se mantiene al cambiar de caja o de pestaña.
   - La **lupa (− / +)** arriba a la derecha cambia el tamaño de las casillas
     (40 %-160 %), por ejemplo para ver la caja entera.
+- **Forma**: lista con solo las formas que tiene la especie (regionales, megas,
+  Gigamax...), cada una con sus tipos para reconocerla.
 - **Huecos**: icono de la ROM con sus colores reales, nivel, estrella si es shiny
   y punto si lleva objeto. Al pasar el ratón se ve la ficha: Ball, habilidad, EVs,
   IVs, naturaleza, movimientos con su icono de tipo y lugar.
@@ -112,8 +115,7 @@ envía ningún dato.
 
 ## Cómo usarlo
 
-1. Ejecuta `OryzaLab.exe` y arrastra el `.sav` a la ventana (como en
-   PKHeX), o usa *Archivo → Abrir* o pásalo como argumento.
+1. Ejecuta `OryzaLab.exe` y arrastra el `.sav` a la ventana, o usa *Archivo → Abrir* o pásalo como argumento.
 2. Edita lo que quieras. El indicador «● sin guardar» avisa de los cambios.
 3. **Guardar como…** (Ctrl+S) para crear un `.sav` nuevo (es lo recomendado).
 4. Pon el `.sav` nuevo junto a la ROM con el mismo nombre que ella (por ejemplo
@@ -249,7 +251,8 @@ de la traducción) y con el código de la ROM. Los números son posiciones dentr
 
 Además de los CRC, Boundless comprueba que la partida principal no se haya
 tocado desde fuera. Si no se actualiza este resumen, **el juego da la partida
-por borrada** (le pasó a la primera versión del editor, y le pasaría a PKHeX).
+por borrada** (le pasó a la primera versión del editor, y le pasa a cualquier editor
+que no conozca este resumen).
 
 - En `0x80000` y `0xA0000` hay dos ranuras de datos extra (`B2DEXEXT`) que se
   alternan. La válida es la que tiene en `+0x14` el mismo contador de guardados

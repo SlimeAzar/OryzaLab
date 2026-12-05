@@ -1,4 +1,4 @@
-//! Pestañas del editor de un Pokémon (misma distribución que PKHeX).
+//! Pestañas del editor de un Pokémon.
 
 use crate::widgets::*;
 use boundless::datos::{nombre_juego, Datos, Idioma, ENCUENTROS, IDIOMAS, JUEGOS};
@@ -100,14 +100,38 @@ pub fn inicio(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5) {
         }
         ui.end_row();
 
+        // Solo las formas que tiene la especie; cada una con sus tipos para
+        // reconocerla (regionales, megas, Gigamax...)
         let nformas = datos.personal(pk.especie(), 0).map(|p| p.fc.max(1)).unwrap_or(1);
         etiqueta(ui, "Forma:");
         ui.horizontal(|ui| {
-            let mut f = pk.forma();
-            if arrastre_u8(ui, &mut f, 0, 31) {
-                pk.set_forma(f);
+            let texto_forma = |f: u8| -> String {
+                let tipos = datos
+                    .personal(pk.especie(), f)
+                    .map(|p| {
+                        let t1 = Datos::nombre(&n.tipos, p.t[0] as usize);
+                        if p.t[1] == p.t[0] { t1 } else { format!("{t1} / {}", Datos::nombre(&n.tipos, p.t[1] as usize)) }
+                    })
+                    .unwrap_or_default();
+                if f == 0 { format!("Normal  ({tipos})") } else { format!("Forma {f}  ({tipos})") }
+            };
+            let actual = pk.forma();
+            let mut elegida = actual;
+            ui.add_enabled_ui(nformas > 1, |ui| {
+                egui::ComboBox::from_id_salt("forma")
+                    .width(ANCHO)
+                    .selected_text(if actual < nformas { texto_forma(actual) } else { format!("Forma {actual} (no existe)") })
+                    .show_ui(ui, |ui| {
+                        for f in 0..nformas {
+                            ui.selectable_value(&mut elegida, f, texto_forma(f));
+                        }
+                    });
+            });
+            if elegida != actual {
+                pk.set_forma(elegida);
             }
-            ui.label(RichText::new(format!("de {nformas}")).small().color(TEXTO_SUAVE()));
+            let txt = if nformas > 1 { format!("{nformas} formas") } else { "sin otras formas".into() };
+            ui.label(RichText::new(txt).small().color(TEXTO_SUAVE()));
         });
         ui.end_row();
 
@@ -349,7 +373,7 @@ pub fn estadisticas(ui: &mut egui::Ui, datos: &Datos, _idioma: Idioma, pk: &mut 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(RichText::new(format!("{}:", NOMBRES_STATS[i])).color(color));
             });
-            // Base con color según el valor (como PKHeX), en tonos del tema
+            // Base con color según el valor, en tonos del tema
             let b = base[i] as f32;
             let tono = if modo_claro() {
                 Color32::from_rgb((225.0 - b * 0.45).max(150.0) as u8, (232.0 - b * 0.25).max(190.0) as u8, (250.0 - b * 0.1).max(225.0) as u8)

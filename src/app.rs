@@ -1,4 +1,4 @@
-//! Ventana principal con la distribución y el funcionamiento de PKHeX:
+//! Ventana principal:
 //! - menú arriba; pestañas verticales y editor a la izquierda; Caja /
 //!   Equipo / SAV a la derecha, separados por una línea que se puede arrastrar;
 //! - el editor trabaja sobre una COPIA: clic (o "Ver") carga un Pokémon en el
@@ -166,7 +166,7 @@ pub struct App {
     ruta: Option<PathBuf>,
     /// Hueco marcado en la cuadrícula
     sel: Option<Sel>,
-    /// Copia que se está editando (como en PKHeX)
+    /// Copia que se está editando
     editor: Option<Pk5>,
     /// Cómo estaba la copia al cargarla o colocarla (para saber si hay
     /// cambios sin colocar)
@@ -762,7 +762,7 @@ impl App {
                 _ => {
                     ui.label(
                         RichText::new(
-                            "Clic: ver en el editor   ·   Clic derecho: Ver, Colocar, Borrar   ·   Arrastrar: mover o intercambiar   ·   Ctrl+Z / Ctrl+Y: deshacer / rehacer",
+                            "Clic: seleccionar   ·   Clic derecho: Ver, Colocar, Borrar   ·   Arrastrar: mover o intercambiar   ·   Ctrl+Z / Ctrl+Y: deshacer / rehacer",
                         )
                         .small()
                         .color(TEXTO_SUAVE()),
@@ -855,7 +855,7 @@ impl App {
         };
         ui.painter().rect_stroke(rect, CornerRadius::same(4), borde, egui::StrokeKind::Inside);
         // ¿Se está arrastrando este Pokémon? Entonces el hueco se ve vacío y el
-        // icono sigue al ratón, como en PKHeX
+        // icono sigue al ratón
         let arrastrando_este = resp.dragged() && pk.is_some();
         if let Some(pk) = &pk {
             if let Some(tex) = self.iconos.textura(ui.ctx(), self.datos, pk.especie(), pk.forma()) {
@@ -893,11 +893,11 @@ impl App {
         if let Some(origen) = resp.dnd_release_payload::<Sel>() {
             self.mover(*origen, s, ahora);
         }
+        // Clic: solo marca el hueco. Para cargarlo en el editor: clic derecho → Ver
         if resp.clicked() {
-            if pk.is_some() {
-                self.ver(s);
-            } else {
-                self.sel = Some(s);
+            self.sel = Some(s);
+            if let Sel::Caja(c, _) = s {
+                self.caja = c;
             }
         }
         let arrastrando = egui::DragAndDrop::has_any_payload(ui.ctx());
@@ -1235,7 +1235,7 @@ impl App {
             ui.vertical_centered(|ui| {
                 ui.label(RichText::new("El editor está vacío").heading());
                 ui.label(
-                    RichText::new("Haz clic en un Pokémon de la derecha (o clic derecho → Ver) para editar una copia, o crea uno nuevo abajo a la derecha.")
+                    RichText::new("Haz clic derecho en un Pokémon de la derecha → Ver para editar una copia, o crea uno nuevo en Herramientas → Nuevo Pokémon.")
                         .color(TEXTO_SUAVE()),
                 );
             });

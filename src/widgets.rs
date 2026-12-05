@@ -198,7 +198,7 @@ pub fn insignia_categoria(ui: &mut egui::Ui, cat: u8) {
     }
 }
 
-/// Etiqueta alineada a la derecha, como en PKHeX.
+/// Etiqueta alineada a la derecha.
 pub fn etiqueta(ui: &mut egui::Ui, t: &str) {
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         ui.label(RichText::new(t).color(TEXTO_SUAVE()));
