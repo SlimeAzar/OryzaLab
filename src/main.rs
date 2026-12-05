@@ -44,7 +44,8 @@ fn main() {
     let opciones = eframe::NativeOptions {
         viewport: vista
             .with_icon(std::sync::Arc::new(eframe::egui::IconData { rgba: ICONO_64.to_vec(), width: 64, height: 64 }))
-            .with_title(TITULO).with_inner_size([1280.0, 820.0]).with_min_inner_size([980.0, 640.0]).with_drag_and_drop(true),
+            .with_title(TITULO)
+            .with_decorations(false).with_inner_size([1280.0, 820.0]).with_min_inner_size([980.0, 640.0]).with_drag_and_drop(true),
         ..Default::default()
     };
     let _ = eframe::run_native(

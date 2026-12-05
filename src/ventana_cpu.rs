@@ -77,6 +77,8 @@ impl Ejecutor {
     fn crear_ventana(&mut self, el: &ActiveEventLoop) -> Result<(), String> {
         let mut attrs = Window::default_attributes()
             .with_title(self.op.titulo.clone())
+            // Sin el marco de Windows: OryzaLab dibuja su propia barra superior
+            .with_decorations(false)
             .with_inner_size(LogicalSize::new(self.op.tam[0] as f64, self.op.tam[1] as f64))
             .with_min_inner_size(LogicalSize::new(self.op.tam_min[0] as f64, self.op.tam_min[1] as f64));
         if let Ok(i) = winit::window::Icon::from_rgba(crate::ICONO_64.to_vec(), 64, 64) {

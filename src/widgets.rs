@@ -238,6 +238,12 @@ pub enum Glifo {
     Buscar,
     Mas,
     Mochila,
+    Sol,
+    Luna,
+    Minimizar,
+    Maximizar,
+    Restaurar,
+    Cerrar,
 }
 
 pub fn estrella(p: &egui::Painter, c: Pos2, r: f32, color: Color32) {
@@ -327,6 +333,39 @@ pub fn pintar_glifo(p: &egui::Painter, rect: Rect, g: Glifo, color: Color32) {
         Glifo::Mas => {
             p.line_segment([c + vec2(-s * 0.6, 0.0), c + vec2(s * 0.6, 0.0)], Stroke::new(2.0, color));
             p.line_segment([c + vec2(0.0, -s * 0.6), c + vec2(0.0, s * 0.6)], Stroke::new(2.0, color));
+        }
+        Glifo::Sol => {
+            p.circle_filled(c, s * 0.3, color);
+            let st = Stroke::new(1.4, color);
+            for i in 0..8 {
+                let a = i as f32 * std::f32::consts::FRAC_PI_4;
+                let d = vec2(a.cos(), a.sin());
+                p.line_segment([c + d * s * 0.52, c + d * s * 0.9], st);
+            }
+        }
+        Glifo::Luna => {
+            // Media luna: círculo con otro "mordisco" del color de fondo
+            p.circle_filled(c, s * 0.62, color);
+            p.circle_filled(c + vec2(s * 0.32, -s * 0.24), s * 0.52, FONDO());
+        }
+        Glifo::Minimizar => {
+            p.line_segment([c + vec2(-s * 0.55, 0.0), c + vec2(s * 0.55, 0.0)], Stroke::new(1.2, color));
+        }
+        Glifo::Maximizar => {
+            p.rect_stroke(Rect::from_center_size(c, vec2(s * 1.1, s * 1.1)), CornerRadius::same(1), Stroke::new(1.2, color), egui::StrokeKind::Middle);
+        }
+        Glifo::Restaurar => {
+            let st = Stroke::new(1.2, color);
+            p.rect_stroke(Rect::from_center_size(c + vec2(-s * 0.12, s * 0.12), vec2(s * 0.9, s * 0.9)), CornerRadius::same(1), st, egui::StrokeKind::Middle);
+            p.line_segment([c + vec2(-s * 0.33, -s * 0.33), c + vec2(-s * 0.33, -s * 0.57)], st);
+            p.line_segment([c + vec2(-s * 0.33, -s * 0.57), c + vec2(s * 0.57, -s * 0.57)], st);
+            p.line_segment([c + vec2(s * 0.57, -s * 0.57), c + vec2(s * 0.57, s * 0.33)], st);
+            p.line_segment([c + vec2(s * 0.57, s * 0.33), c + vec2(s * 0.33, s * 0.33)], st);
+        }
+        Glifo::Cerrar => {
+            let st = Stroke::new(1.3, color);
+            p.line_segment([c + vec2(-s * 0.55, -s * 0.55), c + vec2(s * 0.55, s * 0.55)], st);
+            p.line_segment([c + vec2(s * 0.55, -s * 0.55), c + vec2(-s * 0.55, s * 0.55)], st);
         }
         Glifo::Mochila => {
             let r = Rect::from_center_size(c + vec2(0.0, s * 0.15), vec2(s * 1.3, s * 1.3));

@@ -40,10 +40,15 @@ envía ningún dato.
 
 ## Próximamente
 
-- **Randomizador**: aleatorizar Pokémon, movimientos, habilidades, objetos...
+- **Randomizador**: cargar la ROM (`.nds`) y aleatorizar Pokémon, movimientos,
+  habilidades, objetos... Ya tiene su pestaña en la barra superior.
 
 ## Qué hace
 
+- **Ventana propia**: barra superior integrada con el logo, las pestañas
+  *Editor*, *Randomizer* (próximamente) y *Ayuda* (cómo funciona la aplicación),
+  el botón de modo claro/oscuro y los de minimizar, maximizar y cerrar. Se mueve
+  arrastrando la barra y doble clic la maximiza.
 - **Abrir y guardar** el `.sav` de 1 MB sin corromperlo: recalcula el
   CRC de cada bloque cambiado y el de la tabla de sumas, respeta el cifrado de los
   Pokémon de 5.ª generación y deja iguales las dos copias de la partida.

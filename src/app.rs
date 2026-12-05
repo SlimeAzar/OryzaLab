@@ -29,6 +29,14 @@ enum Pestana {
     EoVarios,
 }
 
+/// Secciones de la barra superior
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Seccion {
+    Editor,
+    Randomizer,
+    Ayuda,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PestanaDer {
     Caja,
@@ -156,6 +164,7 @@ pub struct App {
     claro: bool,
     /// Tamaño de las casillas de la caja (lupa + / -)
     zoom: f32,
+    seccion: Seccion,
     /// Motor elegido para el próximo arranque y motor con el que se dibuja ahora
     motor_gpu: bool,
     motor_actual_gpu: bool,
@@ -207,6 +216,7 @@ impl App {
             idioma,
             claro,
             zoom,
+            seccion: Seccion::Editor,
             motor_gpu: motor_gpu_guardado(),
             motor_actual_gpu,
             ver_nuevo: false,
@@ -518,7 +528,7 @@ impl App {
         self.editor = Some(p);
         self.editor_base = None;
         self.editor_origen = None;
-        self.avisar(format!("{nombre} Nv. {} está en el editor. Clic derecho en un hueco → Colocar.", self.nuevo_nivel), false, ahora);
+        self.avisar(format!("{nombre} Nv. {} está en el editor. Clic derecho en un hueco › Colocar.", self.nuevo_nivel), false, ahora);
     }
 
     fn importar_showdown(&mut self, ahora: f64) {
@@ -539,7 +549,7 @@ impl App {
                 self.editor_base = None;
                 self.editor_origen = None;
                 let extra = if avisos.is_empty() { String::new() } else { format!(" Avisos: {}", avisos.join("; ")) };
-                self.avisar(format!("Importado {n} al editor. Clic derecho en un hueco → Colocar.{extra}"), !avisos.is_empty(), ahora);
+                self.avisar(format!("Importado {n} al editor. Clic derecho en un hueco › Colocar.{extra}"), !avisos.is_empty(), ahora);
             }
             Err(e) => self.avisar(format!("No se ha podido importar: {e}"), true, ahora),
         }
@@ -893,7 +903,7 @@ impl App {
         if let Some(origen) = resp.dnd_release_payload::<Sel>() {
             self.mover(*origen, s, ahora);
         }
-        // Clic: solo marca el hueco. Para cargarlo en el editor: clic derecho → Ver
+        // Clic: solo marca el hueco. Para cargarlo en el editor: clic derecho › Ver
         if resp.clicked() {
             self.sel = Some(s);
             if let Sel::Caja(c, _) = s {
@@ -1062,7 +1072,7 @@ impl App {
                         cerrar = true;
                     }
                 }
-                if ui.button("Cargar en el editor").on_hover_text("Luego: clic derecho en un hueco → Colocar").clicked() {
+                if ui.button("Cargar en el editor").on_hover_text("Luego: clic derecho en un hueco › Colocar").clicked() {
                     self.nuevo_en_editor(ahora);
                     cerrar = true;
                 }
@@ -1235,7 +1245,7 @@ impl App {
             ui.vertical_centered(|ui| {
                 ui.label(RichText::new("El editor está vacío").heading());
                 ui.label(
-                    RichText::new("Haz clic derecho en un Pokémon de la derecha → Ver para editar una copia, o crea uno nuevo en Herramientas → Nuevo Pokémon.")
+                    RichText::new("Haz clic derecho en un Pokémon de la derecha › Ver para editar una copia, o crea uno nuevo en Herramientas › Nuevo Pokémon.")
                         .color(TEXTO_SUAVE()),
                 );
             });
@@ -1284,6 +1294,207 @@ impl App {
             if boton(ui, Glifo::Abrir, "Abrir partida...").clicked() {
                 self.dialogo_abrir(ahora);
             }
+        });
+    }
+
+    // ------------------------------------------------------------------
+    // Barra superior propia (sin el marco de Windows)
+    // ------------------------------------------------------------------
+    fn barra_titulo(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let maximizada = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+        egui::Panel::top("titulo")
+            .exact_size(42.0)
+            .frame(egui::Frame::new().fill(FONDO()).inner_margin(egui::Margin { left: 10, right: 0, top: 0, bottom: 0 }))
+            .show(ui, |ui| {
+                let barra = ui.max_rect();
+                // El fondo de la barra sirve para mover la ventana (y doble clic: maximizar)
+                // (los botones solo reciben clics, así que egui le da el arrastre al
+                // fondo aunque se pulse un botón: se comprueba al final si el ratón
+                // estaba sobre alguno)
+                let fondo = ui.interact(barra, egui::Id::unique("arrastrar_ventana"), Sense::click_and_drag());
+                let mut sobre_boton = false;
+                ui.horizontal_centered(|ui| {
+                    // Logo
+                    let id = egui::Id::unique("logo_barra");
+                    let tex = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)).unwrap_or_else(|| {
+                        let img = egui::ColorImage::from_rgba_unmultiplied([64, 64], crate::ICONO_64);
+                        let t = ctx.load_texture("logo_barra", img, egui::TextureOptions::LINEAR);
+                        ctx.data_mut(|d| d.insert_temp(id, t.clone()));
+                        t
+                    });
+                    ui.add_space(4.0);
+                    ui.image((tex.id(), vec2(24.0, 24.0))).on_hover_text("OryzaLab");
+                    ui.add_space(10.0);
+                    // Pestañas
+                    for (s, t) in [(Seccion::Editor, "Editor"), (Seccion::Randomizer, "Randomizer"), (Seccion::Ayuda, "Ayuda")] {
+                        let activa = self.seccion == s;
+                        let texto = RichText::new(t).size(14.0).color(if activa { TEXTO() } else { TEXTO_SUAVE() });
+                        let b = egui::Button::new(texto).fill(if activa { TARJETA() } else { Color32::TRANSPARENT }).stroke(if activa { Stroke::new(1.0, BORDE()) } else { Stroke::NONE }).corner_radius(CornerRadius::same(7)).min_size(vec2(96.0, 30.0));
+                        let r = ui.add(b);
+                        sobre_boton |= r.hovered();
+                        if r.clicked() {
+                            self.seccion = s;
+                        }
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        let mut boton_ventana = |ui: &mut egui::Ui, g: Glifo, rojo: bool, ayuda: &str| -> bool {
+                            let (r, resp) = ui.allocate_exact_size(vec2(46.0, 42.0), Sense::click());
+                            sobre_boton |= resp.hovered();
+                            let resp = resp.on_hover_text(ayuda);
+                            if resp.hovered() {
+                                let c = if rojo { Color32::from_rgb(196, 43, 28) } else { TARJETA_HOVER() };
+                                ui.painter().rect_filled(r, CornerRadius::ZERO, c);
+                            }
+                            let col = if rojo && resp.hovered() { Color32::WHITE } else { GLIFO() };
+                            pintar_glifo(ui.painter(), egui::Rect::from_center_size(r.center(), vec2(14.0, 14.0)), g, col);
+                            resp.clicked()
+                        };
+                        if boton_ventana(ui, Glifo::Cerrar, true, "Cerrar") {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                        }
+                        if boton_ventana(ui, if maximizada { Glifo::Restaurar } else { Glifo::Maximizar }, false, if maximizada { "Restaurar" } else { "Maximizar" }) {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximizada));
+                        }
+                        if boton_ventana(ui, Glifo::Minimizar, false, "Minimizar") {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                        }
+                        ui.add_space(8.0);
+                        let (r, _) = ui.allocate_exact_size(vec2(1.0, 22.0), Sense::hover());
+                        ui.painter().rect_filled(r, CornerRadius::ZERO, BORDE());
+                        ui.add_space(6.0);
+                        let g = if self.claro { Glifo::Luna } else { Glifo::Sol };
+                        let ayuda = if self.claro { "Cambiar a modo oscuro" } else { "Cambiar a modo claro" };
+                        if boton_ventana(ui, g, false, ayuda) {
+                            let claro = !self.claro;
+                            self.cambiar_tema(&ctx, claro);
+                        }
+                    });
+                });
+                if !sobre_boton {
+                    if fondo.drag_started() {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                    }
+                    if fondo.double_clicked() {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximizada));
+                    }
+                }
+            });
+    }
+
+    /// Sin marco de Windows, los bordes de la ventana se redimensionan a mano.
+    fn bordes_redimension(&mut self, ctx: &egui::Context) {
+        if ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
+            return;
+        }
+        let r = ctx.content_rect();
+        let Some(p) = ctx.input(|i| i.pointer.hover_pos()) else { return };
+        let m = 5.0;
+        let (izq, der, arr, aba) = (p.x - r.left() < m, r.right() - p.x < m, p.y - r.top() < m, r.bottom() - p.y < m);
+        use egui::viewport::ResizeDirection as D;
+        let dir = match (izq, der, arr, aba) {
+            (true, _, true, _) => Some(D::NorthWest),
+            (_, true, true, _) => Some(D::NorthEast),
+            (true, _, _, true) => Some(D::SouthWest),
+            (_, true, _, true) => Some(D::SouthEast),
+            (true, ..) => Some(D::West),
+            (_, true, ..) => Some(D::East),
+            (_, _, true, _) => Some(D::North),
+            (_, _, _, true) => Some(D::South),
+            _ => None,
+        };
+        if let Some(d) = dir {
+            let icono = match d {
+                D::North | D::South => egui::CursorIcon::ResizeVertical,
+                D::East | D::West => egui::CursorIcon::ResizeHorizontal,
+                D::NorthWest | D::SouthEast => egui::CursorIcon::ResizeNwSe,
+                D::NorthEast | D::SouthWest => egui::CursorIcon::ResizeNeSw,
+            };
+            ctx.set_cursor_icon(icono);
+            if ctx.input(|i| i.pointer.primary_pressed()) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(d));
+            }
+        }
+    }
+
+    fn pagina_randomizer(&mut self, ui: &mut egui::Ui) {
+        ui.vertical_centered(|ui| {
+            ui.add_space(ui.available_height() * 0.2);
+            let id = egui::Id::unique("logo_barra");
+            if let Some(t) = ui.ctx().data(|d| d.get_temp::<egui::TextureHandle>(id)) {
+                ui.image((t.id(), vec2(96.0, 96.0)));
+            }
+            ui.add_space(10.0);
+            ui.label(RichText::new("Randomizer").size(28.0).strong());
+            ui.add_space(4.0);
+            // Etiqueta del tamaño del texto (un Frame ocuparía todo el ancho)
+            ui.add(
+                egui::Button::new(RichText::new("Próximamente").strong().color(TEXTO()))
+                    .fill(ACENTO_SUAVE())
+                    .stroke(Stroke::NONE)
+                    .corner_radius(CornerRadius::same(10))
+                    .sense(Sense::hover()),
+            );
+            ui.add_space(12.0);
+            ui.label(
+                RichText::new("Llegará en una próxima versión de OryzaLab: cargarás la ROM (.nds) de Boundless Black 2\ny podrás aleatorizar Pokémon salvajes, entrenadores, movimientos, habilidades, objetos y más.")
+                    .color(TEXTO_SUAVE()),
+            );
+            ui.add_space(8.0);
+            ui.label(RichText::new("Cuando esté lista, OryzaLab te avisará para actualizar.").small().color(TEXTO_SUAVE()));
+        });
+    }
+
+    fn pagina_ayuda(&mut self, ui: &mut egui::Ui) {
+        let seccion = |ui: &mut egui::Ui, titulo: &str, archivo: &str, lineas: &[&str]| {
+            marco(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(titulo).size(18.0).strong());
+                    egui::Frame::new().fill(ACENTO_SUAVE()).corner_radius(CornerRadius::same(6)).inner_margin(egui::Margin::symmetric(8, 2)).show(ui, |ui| {
+                        ui.label(RichText::new(archivo).monospace().color(TEXTO()));
+                    });
+                });
+                ui.add_space(4.0);
+                for l in lineas {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new("•").color(ACENTO()));
+                        ui.label(*l);
+                    });
+                }
+            });
+            ui.add_space(12.0);
+        };
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            ui.label(RichText::new("Ayuda").size(26.0).strong());
+            ui.label(RichText::new(format!("OryzaLab {} · cómo funciona", crate::actualizar::VERSION)).color(TEXTO_SUAVE()));
+            ui.add_space(14.0);
+            seccion(ui, "Editor", "partida .sav", &[
+                "Abre tu partida en Archivo › Abrir, o arrastra el archivo .sav a la ventana. El archivo no se toca hasta que guardes.",
+                "A la derecha están el Equipo, las 40 cajas y la pestaña SAV (con la Mochila).",
+                "Clic en un hueco: lo selecciona. Clic derecho › Ver: carga una copia del Pokémon en el editor de la izquierda.",
+                "Lo que cambies en el editor no se aplica hasta que hagas clic derecho en un hueco › Colocar (o pulses «Colocar en …»).",
+                "Arrastra un Pokémon para moverlo o intercambiarlo. Clic derecho › Borrar lo quita.",
+                "Herramientas › Nuevo Pokémon crea uno; Herramientas › Showdown importa y exporta sets.",
+                "Guarda con Archivo › Guardar como (un .sav nuevo) o Guardar (sobrescribe y deja una copia .bak).",
+                "Pon el .sav guardado junto a la ROM con el mismo nombre que ella, con el juego cerrado.",
+            ]);
+            seccion(ui, "Randomizer", "ROM .nds", &[
+                "Próximamente: cargarás aquí la ROM (.nds) de Boundless Black 2 y OryzaLab creará una copia aleatorizada.",
+                "La ROM original nunca se modificará.",
+            ]);
+            seccion(ui, "Atajos", "teclado", &[
+                "Ctrl+O: abrir · Ctrl+S: guardar como",
+                "Ctrl+Z: deshacer · Ctrl+Y (o Ctrl+Mayús+Z): rehacer",
+                "Lupa (− / +) en la parte derecha: tamaño de las casillas. La línea entre el editor y las cajas se puede arrastrar.",
+            ]);
+            seccion(ui, "Consejos", "seguridad", &[
+                "Haz una copia de tu partida antes de editarla.",
+                "OryzaLab recalcula las sumas de comprobación y el resumen SHA-256 que exige Boundless; otros editores no lo hacen y el juego da la partida por borrada.",
+                "No hay comprobaciones de legalidad: es una herramienta para probar.",
+                "Al abrirse, OryzaLab mira si hay una versión nueva y te pregunta si quieres actualizar (Opciones › Buscar actualizaciones).",
+            ]);
         });
     }
 
@@ -1527,9 +1738,19 @@ impl App {
         }
         let antes = self.sav.as_ref().map(Instantanea::de);
 
-        self.menu(ui, ahora);
-        self.barra_estado(ui, ahora);
-        if self.sav.is_none() {
+        self.barra_titulo(ui);
+        self.bordes_redimension(&ctx);
+        if self.seccion == Seccion::Randomizer {
+            egui::CentralPanel::default().frame(egui::Frame::new().fill(FONDO())).show(ui, |ui| self.pagina_randomizer(ui));
+        } else if self.seccion == Seccion::Ayuda {
+            egui::CentralPanel::default().frame(egui::Frame::new().fill(FONDO()).inner_margin(egui::Margin::symmetric(28, 18))).show(ui, |ui| self.pagina_ayuda(ui));
+        } else {
+            self.menu(ui, ahora);
+            self.barra_estado(ui, ahora);
+        }
+        if self.seccion != Seccion::Editor {
+            // nada más que dibujar
+        } else if self.sav.is_none() {
             egui::CentralPanel::default().frame(egui::Frame::new().fill(FONDO())).show(ui, |ui| self.bienvenida(ui, ahora));
         } else {
             egui::Panel::left("pestanas")
