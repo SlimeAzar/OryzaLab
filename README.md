@@ -63,6 +63,8 @@ y más moderna. **No comprueba la legalidad de nada.**
   cambia en la partida: colocar, borrar, mover Pokémon y la mochila. Lo que se
   edita en la copia del editor no entra en el historial (para eso está
   *Descartar cambios*). El historial se borra al abrir otra partida.
+- **Iconos de objetos** de la ROM en la mochila, en las listas desplegables de
+  objetos y Balls, junto al objeto equipado y en la ficha emergente.
 - **Mochila**: añadir y quitar objetos (1179) y cantidades en cada bolsillo. Cada
   objeto va a su bolsillo, y hay atajos (p. ej. *Carameloraro x99*).
 - **Crear Pokémon** en el hueco elegido o en el primer hueco libre, con el
@@ -303,6 +305,13 @@ Especial, Estado) usan los iconos originales del juego en español:
   (cajas 25-40). Se guarda el interior de la caja (156×115) en `datos/fondos.bin`.
 - **Poké Balls**: tabla (gráfico, paleta) por objeto en la RAM `0x02090D50` (ARM9)
   y archivos de `a/0/2/5`. Las Balls son los objetos 1-16. Están en `datos/balls.bin`.
+- **Iconos de objetos** (`datos/objetos.bin`, 4 bits + paleta por objeto):
+  - Visto en el código de Boundless (`0x02211170`): los objetos 534, 535 y los
+    del 639 en adelante usan los archivos `0x401 + 2k` (gráfico) y `0x402 + 2k`
+    (paleta) de `a/0/2/5`.
+  - `k` sale de `0x02211070`: se descuentan los objetos de una lista de 288 sin
+    icono propio que está en `0x02212C0A`.
+  - El resto de objetos usa la tabla original de `0x02090D50`.
 - **Lugares**: `0109` (códigos 0-325), `0112` (30000 + i), `0110` (40001 + i) y
   `0111` (60001 + i), en español si la traducción los tiene.
 - **Iconos de tipo**: `datos/tipos.bin` lleva primero los españoles (de la

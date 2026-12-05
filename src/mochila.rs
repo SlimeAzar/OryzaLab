@@ -53,7 +53,8 @@ pub fn mostrar(ui: &mut egui::Ui, sav: &mut Sav, datos: &Datos, idioma: Idioma, 
         ui.set_width(ui.available_width());
         titulo_seccion(ui, "Añadir objeto");
         ui.horizontal_wrapped(|ui| {
-            combo_busqueda(ui, "nuevo_obj", &mut est.nuevo_objeto, &n.objetos, 240.0, &|i| i > 0 && !n.objetos[i].starts_with('?'));
+            icono_objeto(ui, est.nuevo_objeto, 28.0);
+            combo_objetos(ui, "nuevo_obj", &mut est.nuevo_objeto, &n.objetos, 240.0, &|i| i > 0 && !n.objetos[i].starts_with('?'));
             ui.label(RichText::new("Cantidad").color(TEXTO_SUAVE()));
             ui.add(egui::DragValue::new(&mut est.nueva_cantidad).clamp_existing_to_range(false).range(1..=999));
             if boton(ui, Glifo::Mas, "Añadir").clicked() && est.nuevo_objeto != 0 {
@@ -106,13 +107,14 @@ pub fn mostrar(ui: &mut egui::Ui, sav: &mut Sav, datos: &Datos, idioma: Idioma, 
     let ultimo = sav.mochila[bi].iter().rposition(|r| r.objeto != 0).map(|x| x + 1).unwrap_or(0);
     let filas = (ultimo + 1).min(sav.mochila[bi].len());
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        egui::Grid::new(("mochila", bi)).num_columns(4).striped(true).spacing([12.0, 6.0]).show(ui, |ui| {
+        egui::Grid::new(("mochila", bi)).num_columns(5).striped(true).spacing([12.0, 6.0]).show(ui, |ui| {
             for k in 0..filas {
                 let r = &mut sav.mochila[bi][k];
                 ui.label(RichText::new(format!("{:>3}", k + 1)).monospace().color(TEXTO_SUAVE()));
+                icono_objeto(ui, r.objeto, 28.0);
                 let incluir = |i: usize| i > 0 && !n.objetos[i].starts_with('?') && (todos || datos.bolsillo_de(i as u16) == tipo);
                 let mut o = r.objeto;
-                if combo_busqueda(ui, ("ranura", bi, k), &mut o, &n.objetos, 240.0, &incluir) {
+                if combo_objetos(ui, ("ranura", bi, k), &mut o, &n.objetos, 240.0, &incluir) {
                     r.objeto = o;
                     if r.cantidad == 0 {
                         r.cantidad = 1;

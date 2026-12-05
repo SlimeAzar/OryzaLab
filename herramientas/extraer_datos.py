@@ -446,6 +446,53 @@ def iconos_balls(rom):
     return bytes(out)
 
 
+# Iconos de todos los objetos. Visto en el código de Boundless (0x02211170):
+# - objetos 534 y 535, y del 639 en adelante que no estén en la lista de
+#   0x02212C0A (288 objetos sin icono propio): archivos 0x401 + 2k (gráfico) y
+#   0x402 + 2k (paleta) de a/0/2/5, con k calculado en 0x02211070;
+# - los demás: tabla original (gráfico, paleta) en 0x02090D50 (hasta el 638).
+LISTA_SIN_ICONO = 0x02212C0A
+N_LISTA_SIN_ICONO = 0x120
+
+
+def iconos_objetos(rom, n_objetos):
+    """Para cada objeto: 512 bytes de píxeles (32x32, 4 bits, en orden
+    lineal) y 32 bytes de paleta (16 colores BGR555)."""
+    leer = memoria_arm9(rom)
+    a = narc(rom.archivo('a/0/2/5'))
+    lista = struct.unpack('<%dH' % N_LISTA_SIN_ICONO, leer(LISTA_SIN_ICONO, 2 * N_LISTA_SIN_ICONO))
+    tabla = struct.unpack('<%dH' % (639 * 2), leer(TABLA_ICONOS_OBJETO, 639 * 4))
+    out = bytearray()
+    for obj in range(n_objetos):
+        k = -1
+        if obj == 534:
+            k = 0
+        elif obj == 535:
+            k = 1
+        elif 639 <= obj <= 639 + 0x21B and obj not in lista:
+            k = obj - 637 - sum(1 for x in lista if x < obj)
+        if k >= 0 and 0x402 + 2 * k < len(a):
+            cg, pl = 0x401 + 2 * k, 0x402 + 2 * k
+        elif obj <= 638:
+            cg, pl = tabla[2 * obj], tabla[2 * obj + 1]
+        else:
+            cg, pl = tabla[0], tabla[1]
+        g = a[cg][0x30:0x30 + 512] if cg < len(a) else bytes(512)
+        pal = paleta(a[pl]) if pl < len(a) and a[pl][:4] == b'RLCN' else [0] * 16
+        img = bytearray(1024)
+        for t in range(16):
+            tx, ty = t % 4, t // 4
+            for i in range(32):
+                b = g[t * 32 + i] if t * 32 + i < len(g) else 0
+                y = ty * 8 + i // 4
+                x = tx * 8 + (i % 4) * 2
+                img[y * 32 + x] = b & 15
+                img[y * 32 + x + 1] = b >> 4
+        out += bytes(img[i] | (img[i + 1] << 4) for i in range(0, 1024, 2))
+        out += struct.pack('<16H', *(list(pal[:16]) + [0] * (16 - len(pal[:16]))))
+    return bytes(out)
+
+
 def rom_iconos_tipo(trad, rom_boundless):
     """ROM de la que sacar los iconos de tipo: la más reciente de la
     traducción (en español, con HADA); si no hay, la de Boundless."""
@@ -559,6 +606,8 @@ def main():
         f.write(fondos_caja(rom))
     with open(os.path.join(RAIZ, 'datos', 'balls.bin'), 'wb') as f:
         f.write(iconos_balls(rom))
+    with open(os.path.join(RAIZ, 'datos', 'objetos.bin'), 'wb') as f:
+        f.write(iconos_objetos(rom, len(datos['bolsillo'])))
     print('Especies/formas:', len(datos['personal']), '| movimientos:', len(datos['movs']),
           '| objetos:', len(datos['bolsillo']), '| iconos:', n_ico,
           '| con paleta:', sum(1 for p in paletas if p < 3), '| formas Boundless:', len(formas))

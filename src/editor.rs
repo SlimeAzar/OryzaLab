@@ -112,10 +112,13 @@ pub fn inicio(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5) {
         ui.end_row();
 
         etiqueta(ui, "Objeto equipado:");
-        let mut o = pk.objeto();
-        if combo_busqueda(ui, "objeto", &mut o, &n.objetos, ANCHO, &|i| i == 0 || !n.objetos[i].starts_with('?')) {
-            pk.set_objeto(o);
-        }
+        ui.horizontal(|ui| {
+            let mut o = pk.objeto();
+            if combo_objetos(ui, "objeto", &mut o, &n.objetos, ANCHO, &|i| i == 0 || !n.objetos[i].starts_with('?')) {
+                pk.set_objeto(o);
+            }
+            icono_objeto(ui, pk.objeto(), 26.0);
+        });
         ui.end_row();
 
         etiqueta(ui, "Habilidad:");
@@ -245,7 +248,7 @@ pub fn encuentro(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5)
                 ui.image((t.id(), egui::vec2(24.0, 24.0)));
             }
             let mut b = pk.ball() as u16;
-            if combo_busqueda(ui, "ball", &mut b, &n.objetos, ANCHO - 30.0, &|i| (1..=16).contains(&i)) && b <= 255 {
+            if combo_objetos(ui, "ball", &mut b, &n.objetos, ANCHO - 30.0, &|i| (1..=16).contains(&i)) && b <= 255 {
                 pk.set_ball(b as u8);
             }
         });

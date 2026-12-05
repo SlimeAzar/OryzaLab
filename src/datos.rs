@@ -29,6 +29,30 @@ pub fn fondo_caja(i: usize) -> Option<&'static [u8]> {
     FONDOS.get(i * t..(i + 1) * t)
 }
 
+/// Iconos de los objetos: por objeto, 512 bytes (32x32, 4 bits) + 16 colores
+static OBJETOS: &[u8] = include_bytes!("../datos/objetos.bin");
+
+/// Píxeles RGBA (32x32) del icono de un objeto.
+pub fn icono_objeto(obj: u16) -> Option<Vec<u8>> {
+    let t = 512 + 32;
+    let e = OBJETOS.get(obj as usize * t..(obj as usize + 1) * t)?;
+    let pal: Vec<u16> = (0..16).map(|k| u16::from_le_bytes([e[512 + 2 * k], e[513 + 2 * k]])).collect();
+    if e[..512].iter().all(|&b| b == 0) {
+        return None;
+    }
+    let mut out = vec![0u8; 32 * 32 * 4];
+    for q in 0..1024 {
+        let b = e[q / 2];
+        let v = if q % 2 == 0 { b & 15 } else { b >> 4 } as usize;
+        if v != 0 {
+            let c = pal[v];
+            let x = |s: u16| ((s & 31) as u32 * 255 / 31) as u8;
+            out[q * 4..q * 4 + 4].copy_from_slice(&[x(c), x(c >> 5), x(c >> 10), 255]);
+        }
+    }
+    Some(out)
+}
+
 /// Icono de la Ball `b` (1-16).
 pub fn icono_ball(b: u8) -> Option<&'static [u8]> {
     let t = 32 * 32 * 4;

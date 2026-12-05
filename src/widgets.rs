@@ -136,6 +136,27 @@ pub fn textura_ball(ctx: &egui::Context, ball: u8) -> Option<TextureHandle> {
     textura_rgba(ctx, ("ball", ball as usize), 32, 32, boundless::datos::icono_ball(ball))
 }
 
+/// Icono de un objeto (de la ROM).
+pub fn textura_objeto(ctx: &egui::Context, obj: u16) -> Option<TextureHandle> {
+    if obj == 0 {
+        return None;
+    }
+    let px = boundless::datos::icono_objeto(obj);
+    textura_rgba(ctx, ("objeto", obj as usize), 32, 32, px.as_deref())
+}
+
+/// Dibuja el icono de un objeto (o un hueco del mismo tamaño).
+pub fn icono_objeto(ui: &mut egui::Ui, obj: u16, lado: f32) {
+    match textura_objeto(ui.ctx(), obj) {
+        Some(t) => {
+            ui.image((t.id(), egui::vec2(lado, lado)));
+        }
+        None => {
+            ui.allocate_exact_size(egui::vec2(lado, lado), Sense::hover());
+        }
+    }
+}
+
 /// Fondo de caja del juego (0-23).
 pub fn textura_fondo(ctx: &egui::Context, i: usize) -> Option<TextureHandle> {
     use boundless::datos::{FONDO_H, FONDO_W};
@@ -371,6 +392,30 @@ pub fn combo_busqueda(
     ancho: f32,
     incluir: &dyn Fn(usize) -> bool,
 ) -> bool {
+    combo_busqueda_ex(ui, id, valor, lista, ancho, incluir, false)
+}
+
+/// Igual que `combo_busqueda`, pero con el icono de cada objeto en la lista.
+pub fn combo_objetos(
+    ui: &mut egui::Ui,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    valor: &mut u16,
+    lista: &[String],
+    ancho: f32,
+    incluir: &dyn Fn(usize) -> bool,
+) -> bool {
+    combo_busqueda_ex(ui, id, valor, lista, ancho, incluir, true)
+}
+
+fn combo_busqueda_ex(
+    ui: &mut egui::Ui,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    valor: &mut u16,
+    lista: &[String],
+    ancho: f32,
+    incluir: &dyn Fn(usize) -> bool,
+    iconos: bool,
+) -> bool {
     let mut cambiado = false;
     let id = ui.make_persistent_id(id);
     let fid = id.with("filtro");
@@ -396,7 +441,7 @@ pub fn combo_busqueda(
                 .filter(|&i| incluir(i) || i == *valor as usize)
                 .filter(|&i| nf.is_empty() || num == Some(i) || normalizar(&lista[i]).contains(&nf))
                 .collect();
-            let alto = ui.text_style_height(&egui::TextStyle::Body) + 4.0;
+            let alto = if iconos { 26.0 } else { ui.text_style_height(&egui::TextStyle::Body) + 4.0 };
             // El id cambia con la búsqueda: la lista vuelve arriba al filtrar
             egui::ScrollArea::vertical()
                 .id_salt(("filas", nf.clone()))
@@ -405,7 +450,16 @@ pub fn combo_busqueda(
                 .show_rows(ui, alto, filas.len(), |ui, rango| {
                 for &i in &filas[rango] {
                     let texto = format!("{}   #{}", Datos::nombre(lista, i), i);
-                    if ui.selectable_label(i == *valor as usize, texto).clicked() {
+                    let pulsado = if iconos {
+                        ui.horizontal(|ui| {
+                            icono_objeto(ui, i as u16, 22.0);
+                            ui.selectable_label(i == *valor as usize, texto).clicked()
+                        })
+                        .inner
+                    } else {
+                        ui.selectable_label(i == *valor as usize, texto).clicked()
+                    };
+                    if pulsado {
                         *valor = i as u16;
                         cambiado = true;
                         ui.close();

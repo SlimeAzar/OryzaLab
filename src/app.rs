@@ -780,7 +780,10 @@ impl App {
         ui.label(format!("Habilidad: {}", Datos::nombre(&n.habilidades, pk.habilidad() as usize)));
         ui.label(format!("Nivel: {}", pk.nivel(d)));
         if pk.objeto() != 0 {
-            ui.label(format!("Objeto: {}", Datos::nombre(&n.objetos, pk.objeto() as usize)));
+            ui.horizontal(|ui| {
+                icono_objeto(ui, pk.objeto(), 20.0);
+                ui.label(format!("Objeto: {}", Datos::nombre(&n.objetos, pk.objeto() as usize)));
+            });
         }
         let et = ["PS", "Atq", "Def", "Vel", "AtE", "DfE"];
         let ev: Vec<String> = ORDEN_VISUAL.iter().map(|&i| format!("{} {}", pk.ev(i), et[i])).collect();
