@@ -242,6 +242,10 @@ pub struct Opciones {
     pub obj_mt_pct: u8,
     /// Objetos que llevan los Pokémon salvajes
     pub objetos_salvajes: bool,
+    /// Tiendas del segundo dependiente de los Centros Pokémon
+    pub tiendas: bool,
+    /// También las del segundo dependiente que vende MT (cambian por otras MT)
+    pub tiendas_mt: bool,
     // Entrenadores
     pub entrenadores: bool,
     pub entr_similar: bool,
@@ -319,6 +323,8 @@ impl Default for Opciones {
             obj_mts: false,
             obj_mt_pct: 3,
             objetos_salvajes: false,
+            tiendas: false,
+            tiendas_mt: false,
             entrenadores: true,
             entr_similar: false,
             entr_sin_legendarios: true,
@@ -484,6 +490,30 @@ const SUPERGUARDA: u16 = 25;
 const MOVS_CAMPO: &[u16] = &[15, 19, 57, 70, 127, 291, 148, 91, 100, 230, 249];
 /// Entradas de la tabla de MT del ARM9: MT01-92, MO01-06, MT93-95
 const MT_TOTAL: usize = 101;
+
+/// Tiendas del segundo dependiente (archivo de a/2/8/2, nombre en español e
+/// inglés). Las de Gres, Mayólica, Loza y Chamota venden MT.
+const TIENDAS_SEGUNDAS: &[(usize, &str, &str)] = &[
+    (6, "Pueblo Terracota", "Accumula Town"),
+    (7, "Ciudad Gres", "Striaton City"),
+    (8, "Ciudad Esmalte", "Nacrene City"),
+    (9, "Ciudad Porcelana", "Castelia City"),
+    (10, "Ciudad Mayólica", "Nimbasa City"),
+    (11, "Ciudad Fayenza", "Driftveil City"),
+    (12, "Ciudad Loza", "Mistralton City"),
+    (13, "Ciudad Teja", "Icirrus City"),
+    (14, "Ciudad Caolín", "Opelucid City"),
+    (15, "Calle Victoria", "Victory Road"),
+    (16, "Liga Pokémon", "Pokémon League"),
+    (17, "Pueblo Chamota", "Lacunosa Town"),
+    (18, "Pueblo Arenisca", "Undella Town"),
+    (19, "Ciudad Negra / Bosque Blanco", "Black City / White Forest"),
+    (27, "Ciudad Engobe", "Aspertia City"),
+    (28, "Ciudad Hormigón", "Virbank City"),
+    (29, "Ciudad Marga", "Humilau City"),
+    (30, "Pueblo Hiedra", "Floccesy Town"),
+    (31, "Pueblo Ocre", "Lentimas Town"),
+];
 const TUTORES: usize = 60;
 
 /// Busca la tabla de tutores del overlay 36: 60 entradas de 12 bytes
@@ -1830,6 +1860,53 @@ pub fn aleatorizar(nds: &mut Nds, op: &Opciones, semilla: u64, nacional: &[u16])
             }
         }
         log_obj += &tf!("  Objetos de Pokémon salvajes cambiados: {cambiados}\n", "  Wild Pokémon held items changed: {cambiados}\n");
+    }
+
+    // --- Tiendas del segundo dependiente de los Centros Pokémon (a/2/8/2) ---
+    // Cada archivo es una lista de objetos (u16). El dependiente principal
+    // (0-5) y las tiendas especiales (20-26) no cambian.
+    if op.tiendas || op.tiendas_mt {
+        let mut tnarc = Narc::leer(nds.archivo("a/2/8/2")?)?;
+        let es_mt = |o: u16| (328..420).contains(&o) || (618..621).contains(&o);
+        let valido = |o: u16| (o as usize) < n_obj && !d.objetos_n[o as usize].is_empty() && !d.objetos_n[o as usize].starts_with('?');
+        // Sin Cartas (Boundless les quitó el nombre), Master Ball ni Caramelos Raros
+        let surtido: Vec<u16> = reparto.iter().copied().filter(|&o| !(137..=148).contains(&o) && o != 1 && o != 50).collect();
+        let mut mts_disp: Vec<u16> = (328..420u16).chain(618..621).filter(|&o| valido(o)).collect();
+        let mut cambiadas = 0;
+        for &(f, es, en) in TIENDAS_SEGUNDAS {
+            let Some(a) = tnarc.archivos.get_mut(f) else { continue };
+            let n = a.len() / 2;
+            if n == 0 || a.len() % 2 != 0 {
+                continue;
+            }
+            let de_mt = (0..n).all(|k| es_mt(u16le(a, k * 2)));
+            let nuevos: Vec<u16> = if de_mt {
+                if !op.tiendas_mt || mts_disp.len() < n {
+                    continue;
+                }
+                let mut v: Vec<u16> = (0..n).map(|_| mts_disp.swap_remove(az.hasta(mts_disp.len()))).collect();
+                v.sort_unstable();
+                v
+            } else {
+                if !op.tiendas || surtido.len() < n {
+                    continue;
+                }
+                let mut disp = surtido.clone();
+                let mut v: Vec<u16> = (0..n).map(|_| disp.swap_remove(az.hasta(disp.len()))).collect();
+                v.sort_unstable();
+                v
+            };
+            for (k, o) in nuevos.iter().enumerate() {
+                put16(a, k * 2, *o);
+            }
+            let lista: Vec<String> = nuevos.iter().map(|&o| d.objetos_n.get(o as usize).cloned().unwrap_or_else(|| format!("#{o}"))).collect();
+            log_obj += &format!("  {}: {}\n", tx(es, en), lista.join(", "));
+            cambiadas += 1;
+        }
+        if cambiadas > 0 {
+            nds.reemplazar("a/2/8/2", &tnarc.escribir())?;
+        }
+        log_obj += &tf!("  Tiendas del segundo dependiente cambiadas: {cambiadas}\n", "  Second clerk shops changed: {cambiadas}\n");
     }
 
     // --- Lista de especies para elegir ---

@@ -118,6 +118,14 @@ fn main() {
     op.estaticos = boundless::random::ModoEstaticos::Similar;
     op.intercambios = boundless::random::ModoIntercambios::Ambos;
     op.inter_ivs = true;
+    op.tiendas = true;
+    op.tiendas_mt = true;
+    if std::env::var("SOLO_TIENDAS").is_ok() {
+        // Solo las tiendas, para probar con una ROM ya preparada
+        op = Opciones::default();
+        op.tiendas = true;
+        op.tiendas_mt = true;
+    }
     let log = aleatorizar(&mut nds, &op, semilla, &nacional).expect("aleatorizar");
     std::fs::write(&a[2], &nds.datos).expect("escribir");
     println!("{log}");

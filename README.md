@@ -85,6 +85,9 @@ español o en inglés: los datos se leen del propio juego. Se guarda una ROM nue
   Pokémon salvajes. Con objetos aleatorios también pueden salir MT y, en
   Boundless, megapiedras, cada una con la probabilidad que elijas y sin
   repetirse. Los objetos clave no cambian.
+- **Tiendas**: objetos aleatorios en el segundo dependiente de cada Centro
+  Pokémon (y, si quieres, otras MT en los que venden MT). El dependiente
+  principal y las demás tiendas no cambian.
 - **Dificultad**: *Normal*, *Difícil* o *Personalizada*. Según las medallas
   limita la suma de estadísticas base (mínima y máxima) por tramo, desde qué
   tramo solo salen evoluciones finales y la potencia máxima de los ataques que se

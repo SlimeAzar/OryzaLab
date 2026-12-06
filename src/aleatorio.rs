@@ -860,6 +860,17 @@ fn objetos(ui: &mut egui::Ui, op: &mut Opciones, juego: Option<Juego>) {
                 ui.checkbox(&mut op.objetos_salvajes, tx("Objetos aleatorios", "Random held items"));
                 nota(ui, tx("Solo en las especies que ya llevaban algún objeto.", "Only on species that already held an item."));
             });
+            bloque(ui, tx("Tiendas", "Shops"), |ui| {
+                ui.checkbox(&mut op.tiendas, tx("Objetos aleatorios en el segundo dependiente de cada Centro Pokémon", "Random items at the second clerk of each Pokémon Center"));
+                ui.checkbox(&mut op.tiendas_mt, tx("También los que venden MT (venden otras MT)", "Also the ones that sell TMs (they sell other TMs)"));
+                nota(
+                    ui,
+                    tx(
+                        "Cada tienda vende el mismo número de objetos que antes, sin repetir y sin Master Ball ni Caramelos Raros. El dependiente principal (Poké Balls, Pociones...) y las demás tiendas no cambian.",
+                        "Each shop sells the same number of items as before, with no repeats and no Master Ball or Rare Candy. The main clerk (Poké Balls, Potions...) and other shops don't change.",
+                    ),
+                );
+            });
         },
     );
 }
