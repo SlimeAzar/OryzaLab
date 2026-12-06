@@ -739,10 +739,10 @@ impl App {
                         ui.horizontal(|ui| {
                             ui.checkbox(&mut self.movs_nuevos_activo, tx("Movimientos nuevos (experimental)", "New moves (experimental)"));
                             info(ui, tx(
-                                "Permite poner a tus Pokémon los 30 movimientos que añade el randomizer con «Añadir más movimientos (experimental)», como Pikaturbo.
+                                "Permite poner a tus Pokémon los 70 movimientos que añade el randomizer con «Añadir más movimientos (experimental)», como Pikaturbo.
 
 Solo existen en ROMs aleatorizadas con esa opción: en una ROM normal de Boundless Black 2 el juego se puede colgar al usarlos. Actívala solo si juegas con una de esas ROMs.",
-                                "Lets you give your Pokémon the 30 moves the randomizer adds with \"Add more moves (experimental)\", such as Zippy Zap.
+                                "Lets you give your Pokémon the 70 moves the randomizer adds with \"Add more moves (experimental)\", such as Zippy Zap.
 
 They only exist in ROMs randomized with that option: in a normal Boundless Black 2 ROM the game may freeze when using them. Turn it on only if you play with one of those ROMs.",
                             ));

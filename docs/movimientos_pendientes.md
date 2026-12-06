@@ -1,6 +1,6 @@
 # Movimientos que faltan en Boundless Black 2 (v1.0.9)
 
-140 huecos vacíos (`-----`) en el texto 403 que no rellena el randomizer. Van con su
+140 huecos vacíos (`-----`) en el texto 403 que no rellenaban los 32 primeros movimientos del randomizer (los 38 fáciles ya están añadidos). Van con su
 número (el número nacional del movimiento) y su nombre oficial en inglés. No
 están los movimientos Z (622-658, 695-703, 719-728) ni los Dinamax (743,
 757-774), porque no tienen sentido en este juego.
@@ -18,7 +18,7 @@ sabe seguro si el efecto copiado se comporta igual.
 - **Difícil:** el efecto no existe en Generación 5; hay que programarlo, como
   la regla de Martillo Colosal, o más.
 
-## Fácil (38)
+## Fácil (38): ya añadidos al randomizer
 
 | N.º | Movimiento | Se copia de |
 |---|---|---|
@@ -43,7 +43,7 @@ sabe seguro si el efecto copiado se comporta igual.
 | 840 | Esper Wing | daño, crítico alto y sube Velocidad |
 | 841 | Bitter Malice | daño y baja Ataque |
 | 842 | Shelter | Defensa Férrea |
-| 844 | Infernal Parade | Infortunio (doble si tiene estado), Fuego + quemadura |
+| 844 | Infernal Parade | Infortunio (doble si tiene estado) + quemadura |
 | 846 | Bleakwind Storm | Volador 100 a los dos, baja Velocidad |
 | 847 | Wildbolt Storm | Eléctrico 100 a los dos, parálisis |
 | 848 | Sandsear Storm | Tierra 100 a los dos, quemadura |

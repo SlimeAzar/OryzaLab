@@ -49,12 +49,20 @@ const RETROCESO: u8 = 0xF;
 const EFECTO: u8 = 0x10;
 const OBJETIVO: u8 = 0x14;
 const STAT1: u8 = 0x15;
+const STAT2: u8 = 0x16;
+const STAT3: u8 = 0x17;
 const NIVEL1: u8 = 0x18;
+const NIVEL2: u8 = 0x19;
 const PROB_STAT: u8 = 0x1B;
 const MARCAS: u8 = 0x20;
 const MARCAS2: u8 = 0x21;
 
 // Tipos
+const NORMAL: u8 = 0;
+const LUCHA: u8 = 1;
+const VOLADOR: u8 = 2;
+const FUEGO: u8 = 9;
+const SINIESTRO: u8 = 16;
 const VENENO: u8 = 3;
 const TIERRA: u8 = 4;
 const FANTASMA: u8 = 7;
@@ -70,6 +78,7 @@ const HADA: u8 = 17;
 const FISICO: u8 = 1;
 const ESPECIAL: u8 = 2;
 const AMBOS_RIVALES: u8 = 5;
+const ALIADO: u8 = 2;
 const TODOS: u8 = 4;
 const MENOS1: u8 = 0xFF;
 
@@ -369,6 +378,348 @@ twice in a row.",
         base: 129,
         cambios: &[(POT, 140), (PREC, 100), (PP, 5), (OBJETIVO, 0), (EFECTO, 0)],
     },
+    MovNuevo {
+        id: 593,
+        es: "Paso Dimens.",
+        en: "Hyperspace Hole",
+        desc_es: "Ataca desde un agujero en el espacio.\nNo falla y atraviesa Protección y\nDetección.",
+        desc_en: "Using a hyperspace hole, the user\nappears right next to the target and\nstrikes. This also hits through Protect.",
+        base: 364,
+        cambios: &[(TIPO, PSIQUICO), (CAT, ESPECIAL), (POT, 80), (PREC, 101), (PP, 5), (PRIO, 0)],
+    },
+    MovNuevo {
+        id: 597,
+        es: "Niebla Arom.",
+        en: "Aromatic Mist",
+        desc_es: "Un aroma misterioso sube 1 nivel la\nDefensa Especial de un aliado.",
+        desc_en: "The user raises the Sp. Def stat of an\nally Pokémon by using a mysterious\naroma.",
+        base: 133,
+        cambios: &[(TIPO, HADA), (OBJETIVO, ALIADO), (NIVEL1, 1)],
+    },
+    MovNuevo {
+        id: 603,
+        es: "Paga Extra",
+        en: "Happy Hour",
+        desc_es: "Dobla el dinero que se gana en el\ncombate. No hace nada más.",
+        desc_en: "Using Happy Hour doubles the amount of\nprize money received after battle.",
+        base: 150,
+        cambios: &[(PP, 30)],
+    },
+    MovNuevo {
+        id: 610,
+        es: "Clemencia",
+        en: "Hold Back",
+        desc_es: "Ataca con suavidad y siempre deja al\nobjetivo con al menos 1 PS.",
+        desc_en: "The user holds back when it attacks,\nand the target is left with at least\n1 HP.",
+        base: 206,
+        cambios: &[],
+    },
+    MovNuevo {
+        id: 666,
+        es: "Cura Floral",
+        en: "Floral Healing",
+        desc_es: "Restaura la mitad de los PS máximos del\nobjetivo.",
+        desc_en: "The user restores the target's HP by up\nto half of its max HP.",
+        base: 505,
+        cambios: &[(TIPO, HADA)],
+    },
+    MovNuevo {
+        id: 732,
+        es: "Pikatormenta",
+        en: "Pika Papow",
+        desc_es: "Cuanto más quiere a su Entrenador, más\nfuerte es. Nunca falla.",
+        desc_en: "The more Pikachu loves its Trainer, the\ngreater the move's power. It never\nmisses.",
+        base: 216,
+        cambios: &[(TIPO, ELECTRICO), (CAT, ESPECIAL), (PREC, 101), (PP, 20), (MARCAS, 0x48)],
+    },
+    MovNuevo {
+        id: 741,
+        es: "Eevimpacto",
+        en: "Veevee Volley",
+        desc_es: "Cuanto más quiere a su Entrenador, más\nfuerte es. Nunca falla.",
+        desc_en: "The more Eevee loves its Trainer, the\ngreater the move's power. It never\nmisses.",
+        base: 216,
+        cambios: &[(PREC, 101), (PP, 20)],
+    },
+    MovNuevo {
+        id: 777,
+        es: "Decoración",
+        en: "Decorate",
+        desc_es: "Decora al objetivo y le sube mucho el\nAtaque y el Ataque Especial.",
+        desc_en: "The user sharply raises the target's\nAttack and Sp. Atk stats by decorating\nthe target.",
+        base: 45,
+        cambios: &[(TIPO, HADA), (OBJETIVO, 0), (PREC, 101), (PP, 15), (NIVEL1, 2), (STAT2, 3), (NIVEL2, 2), (MARCAS, 0x48), (MARCAS2, 0)],
+    },
+    MovNuevo {
+        id: 794,
+        es: "Asalto Estelar",
+        en: "Meteor Assault",
+        desc_es: "Un ataque tremendo. El usuario no podrá\nmoverse en el siguiente turno.",
+        desc_en: "The user attacks wildly with its thick\nleek. The user can't move on the next\nturn.",
+        base: 416,
+        cambios: &[(TIPO, LUCHA), (PREC, 100)],
+    },
+    MovNuevo {
+        id: 795,
+        es: "Rayo Infinito",
+        en: "Eternabeam",
+        desc_es: "El ataque más poderoso de Eternatus. El\nusuario no podrá moverse en el\nsiguiente turno.",
+        desc_en: "This is Eternatus's most powerful\nattack in its original form. The user\ncan't move on the next turn.",
+        base: 63,
+        cambios: &[(TIPO, DRAGON), (POT, 160)],
+    },
+    MovNuevo {
+        id: 802,
+        es: "Bruma Explosiva",
+        en: "Misty Explosion",
+        desc_es: "Ataca a todos los que tiene alrededor\ny se debilita al usarlo.",
+        desc_en: "The user attacks everything around it\nand faints upon using this move.",
+        base: 153,
+        cambios: &[(TIPO, HADA), (CAT, ESPECIAL), (POT, 100), (PREC, 100)],
+    },
+    MovNuevo {
+        id: 811,
+        es: "Motivación",
+        en: "Coaching",
+        desc_es: "Entrena a un aliado y le sube 1 nivel\nel Ataque y la Defensa.",
+        desc_en: "The user properly coaches its ally\nPokémon, boosting their Attack and\nDefense stats.",
+        base: 339,
+        cambios: &[(OBJETIVO, ALIADO), (PP, 10)],
+    },
+    MovNuevo {
+        id: 820,
+        es: "Dracoenergía",
+        en: "Dragon Energy",
+        desc_es: "Ataca a los rivales con energía. Cuantos\nmás PS le queden, más potente es.",
+        desc_en: "Converting its life-force into power,\nthe user attacks opposing Pokémon. The\nlower the user's HP, the less damage.",
+        base: 284,
+        cambios: &[(TIPO, DRAGON)],
+    },
+    MovNuevo {
+        id: 829,
+        es: "Cambiapoder",
+        en: "Power Shift",
+        desc_es: "Intercambia su Ataque y su Defensa.",
+        desc_en: "The user swaps its Attack and Defense\nstats.",
+        base: 379,
+        cambios: &[(TIPO, NORMAL)],
+    },
+    MovNuevo {
+        id: 831,
+        es: "Ciclón Primav.",
+        en: "SpringtideStorm",
+        desc_es: "Envuelve a los rivales en un viento de\namor. Puede bajar su Ataque.",
+        desc_en: "The user attacks by wrapping opposing\nPokémon in fierce winds brimming with\nlove and hate. May lower their Attack.",
+        base: 196,
+        cambios: &[(TIPO, HADA), (POT, 100), (PREC, 80), (PP, 5), (STAT1, 1), (PROB_STAT, 30)],
+    },
+    MovNuevo {
+        id: 833,
+        es: "Erupción de Ira",
+        en: "Raging Fury",
+        desc_es: "Ataca con furia durante 2 o 3 turnos y\nluego se queda confuso.",
+        desc_en: "The user rampages around spewing flames\nfor two to three turns. The user then\nbecomes confused.",
+        base: 200,
+        cambios: &[(TIPO, FUEGO)],
+    },
+    MovNuevo {
+        id: 837,
+        es: "Danza Triunfal",
+        en: "Victory Dance",
+        desc_es: "Una danza de victoria que sube 1 nivel\nel Ataque, la Defensa y la Velocidad.",
+        desc_en: "The user performs an intense dance to\nusher in victory, boosting its Attack,\nDefense, and Speed stats.",
+        base: 489,
+        cambios: &[(TIPO, LUCHA), (STAT3, 5), (PP, 10)],
+    },
+    MovNuevo {
+        id: 839,
+        es: "Mil Púas Tóx.",
+        en: "Barb Barrage",
+        desc_es: "Lanza púas. Puede envenenar, y el daño\nse duplica si el objetivo ya lo está.",
+        desc_en: "The user launches countless toxic barbs.\nThis may poison the target. Damage\ndoubles if the target is poisoned.",
+        base: 474,
+        cambios: &[(CALIDAD, 4), (CAT, FISICO), (POT, 60), (PP, 10), (ESTADO, 5), (PROB, 50), (DURACION, 1)],
+    },
+    MovNuevo {
+        id: 840,
+        es: "Ala Aural",
+        en: "Esper Wing",
+        desc_es: "Ataca con alas de aura. Crítico fácil y\nsube 1 nivel la Velocidad del usuario.",
+        desc_en: "The user slashes the target with\naura-enriched wings. High crit ratio.\nThis also boosts the user's Speed stat.",
+        base: 488,
+        cambios: &[(TIPO, PSIQUICO), (CAT, ESPECIAL), (POT, 80), (PREC, 100), (PP, 10), (CRIT, 1), (MARCAS, 0x48)],
+    },
+    MovNuevo {
+        id: 841,
+        es: "Rencor Reprim.",
+        en: "Bitter Malice",
+        desc_es: "Ataca con un rencor helador. Baja 1\nnivel el Ataque del objetivo.",
+        desc_en: "The user attacks the target with\nspine-chilling resentment. This also\nlowers the target's Attack stat.",
+        base: 62,
+        cambios: &[(TIPO, FANTASMA), (POT, 75), (PP, 10), (PROB_STAT, 100)],
+    },
+    MovNuevo {
+        id: 842,
+        es: "Retracción",
+        en: "Shelter",
+        desc_es: "Se vuelve duro como un escudo y sube 2\nniveles su Defensa.",
+        desc_en: "The user makes its skin as hard as an\niron shield, sharply boosting its\nDefense stat.",
+        base: 334,
+        cambios: &[(PP, 10)],
+    },
+    MovNuevo {
+        id: 844,
+        es: "Marcha Espect.",
+        en: "Infernal Parade",
+        desc_es: "Ataca con bolas de fuego. Puede quemar,\ny duplica el daño si el objetivo sufre\nun problema de estado.",
+        desc_en: "The user attacks with myriad fireballs.\nMay burn. Power doubles if the target\nhas a status condition.",
+        base: 506,
+        cambios: &[(CALIDAD, 4), (POT, 60), (PP, 15), (ESTADO, 4), (PROB, 30), (DURACION, 1)],
+    },
+    MovNuevo {
+        id: 846,
+        es: "Vendaval Gélido",
+        en: "Bleakwind Storm",
+        desc_es: "Ataca a los rivales con un viento\nhelador. Puede bajar su Velocidad.",
+        desc_en: "The user attacks with savagely cold\nwinds. This may also lower the Speed\nstats of opposing Pokémon.",
+        base: 196,
+        cambios: &[(TIPO, VOLADOR), (POT, 100), (PREC, 80), (PP, 10), (PROB_STAT, 30)],
+    },
+    MovNuevo {
+        id: 847,
+        es: "Electormenta",
+        en: "Wildbolt Storm",
+        desc_es: "Ataca a los rivales con una tormenta\neléctrica. Puede paralizarlos.",
+        desc_en: "The user summons a thunderous tempest\nand attacks. This may also leave\nopposing Pokémon with paralysis.",
+        base: 435,
+        cambios: &[(OBJETIVO, AMBOS_RIVALES), (POT, 100), (PREC, 80), (PP, 10), (PROB, 20)],
+    },
+    MovNuevo {
+        id: 848,
+        es: "Simún de Arena",
+        en: "Sandsear Storm",
+        desc_es: "Ataca a los rivales con arena ardiente.\nPuede quemarlos.",
+        desc_en: "The user attacks with fierce winds and\nscorching sand. This may also burn\nopposing Pokémon.",
+        base: 257,
+        cambios: &[(TIPO, TIERRA), (POT, 100), (PREC, 80), (PP, 10), (PROB, 20)],
+    },
+    MovNuevo {
+        id: 855,
+        es: "Fotocolisión",
+        en: "Lumina Crash",
+        desc_es: "Libera una luz extraña. Baja 2 niveles\nla Defensa Especial del objetivo.",
+        desc_en: "The user attacks by unleashing a\npeculiar light. This also harshly\nlowers the target's Sp. Def stat.",
+        base: 465,
+        cambios: &[(TIPO, PSIQUICO), (POT, 80), (PREC, 100), (PP, 10), (PROB_STAT, 100)],
+    },
+    MovNuevo {
+        id: 858,
+        es: "Extracto Pic.",
+        en: "Spicy Extract",
+        desc_es: "Un extracto picante que sube 2 niveles\nel Ataque del objetivo y le baja 2 la\nDefensa.",
+        desc_en: "The user emits a spicy extract that\nsharply boosts the target's Attack and\nharshly lowers its Defense.",
+        base: 45,
+        cambios: &[(TIPO, PLANTA), (OBJETIVO, 0), (PREC, 101), (PP, 15), (NIVEL1, 2), (STAT2, 2), (NIVEL2, 0xFE), (MARCAS, 0x48), (MARCAS2, 0)],
+    },
+    MovNuevo {
+        id: 865,
+        es: "Triple Inmers.",
+        en: "Triple Dive",
+        desc_es: "Salta tres veces seguidas sobre el\nobjetivo.",
+        desc_en: "The user performs a perfectly timed\ntriple dive, hitting the target with\nsplashes of water three times in a row.",
+        base: 458,
+        cambios: &[(TIPO, AGUA), (POT, 30), (PREC, 95), (PP, 10), (GOLPES, 0x33)],
+    },
+    MovNuevo {
+        id: 873,
+        es: "Furia Taurina",
+        en: "Raging Bull",
+        desc_es: "Embiste con furia. También rompe\nReflejo y Pantalla de Luz.",
+        desc_en: "The user performs a tackle like a\nraging bull. This also breaks barriers\nsuch as Light Screen and Reflect.",
+        base: 280,
+        cambios: &[(TIPO, NORMAL), (POT, 90), (PP, 10)],
+    },
+    MovNuevo {
+        id: 883,
+        es: "Paisaje Nevado",
+        en: "Snowscape",
+        desc_es: "Provoca una nevada durante 5 turnos.",
+        desc_en: "The user summons a snowstorm lasting\nfive turns.",
+        base: 258,
+        cambios: &[],
+    },
+    MovNuevo {
+        id: 888,
+        es: "Láser Doble",
+        en: "Twin Beam",
+        desc_es: "Dispara rayos místicos por los ojos.\nGolpea dos veces seguidas.",
+        desc_en: "The user shoots mystical beams from its\neyes to inflict damage. The target is\nhit twice in a row.",
+        base: 458,
+        cambios: &[(TIPO, PSIQUICO), (CAT, ESPECIAL), (POT, 40), (PREC, 100), (PP, 10), (MARCAS, 0x48)],
+    },
+    MovNuevo {
+        id: 894,
+        es: "Resarcimiento",
+        en: "Comeuppance",
+        desc_es: "Devuelve con más fuerza el último daño\nque recibió en el turno.",
+        desc_en: "The user retaliates with much greater\nforce against the opponent that last\ninflicted damage on it.",
+        base: 368,
+        cambios: &[(TIPO, SINIESTRO)],
+    },
+    MovNuevo {
+        id: 896,
+        es: "Pirochoque",
+        en: "Blazing Torque",
+        desc_es: "Embiste con un motor ardiente. Puede\nquemar al objetivo.",
+        desc_en: "The user revs its blazing engine into\nthe target. This may also leave the\ntarget with a burn.",
+        base: 436,
+        cambios: &[(CAT, FISICO), (OBJETIVO, 0), (PP, 10)],
+    },
+    MovNuevo {
+        id: 897,
+        es: "Ominochoque",
+        en: "Wicked Torque",
+        desc_es: "Embiste con malas intenciones. Puede\ndormir al objetivo.",
+        desc_en: "The user revs its engine into the\ntarget with malicious intent. This may\nput the target to sleep.",
+        base: 436,
+        cambios: &[(TIPO, SINIESTRO), (CAT, FISICO), (OBJETIVO, 0), (PP, 10), (ESTADO, 2), (PROB, 10), (DURACION, 2), (TURNOS_MIN, 2), (TURNOS_MAX, 4)],
+    },
+    MovNuevo {
+        id: 898,
+        es: "Ponzochoque",
+        en: "Noxious Torque",
+        desc_es: "Embiste con un motor tóxico. Puede\nenvenenar al objetivo.",
+        desc_en: "The user revs its poisonous engine into\nthe target. This may also poison the\ntarget.",
+        base: 436,
+        cambios: &[(TIPO, VENENO), (CAT, FISICO), (OBJETIVO, 0), (POT, 100), (PP, 10), (ESTADO, 5)],
+    },
+    MovNuevo {
+        id: 899,
+        es: "Pugnachoque",
+        en: "Combat Torque",
+        desc_es: "Embiste con todas sus fuerzas. Puede\nparalizar al objetivo.",
+        desc_en: "The user revs its engine forcefully\ninto the target. This may also leave\nthe target with paralysis.",
+        base: 436,
+        cambios: &[(TIPO, LUCHA), (CAT, FISICO), (OBJETIVO, 0), (POT, 100), (PP, 10), (ESTADO, 1)],
+    },
+    MovNuevo {
+        id: 900,
+        es: "Feerichoque",
+        en: "Magical Torque",
+        desc_es: "Embiste con un motor mágico. Puede\nconfundir al objetivo.",
+        desc_en: "The user revs its fairy-like engine\ninto the target. This may also confuse\nthe target.",
+        base: 436,
+        cambios: &[(TIPO, HADA), (CAT, FISICO), (OBJETIVO, 0), (POT, 100), (PP, 10), (ESTADO, 6), (DURACION, 2), (TURNOS_MIN, 2), (TURNOS_MAX, 5)],
+    },
+    MovNuevo {
+        id: 911,
+        es: "Tajo Taquión",
+        en: "Tachyon Cutter",
+        desc_es: "Lanza dos cuchillas de partículas.\nNunca falla.",
+        desc_en: "The user attacks by launching particle\nblades at the target twice in a row.\nThis attack never misses.",
+        base: 458,
+        cambios: &[(TIPO, ACERO), (CAT, ESPECIAL), (POT, 50), (PREC, 101), (PP, 10), (MARCAS, 0x48)],
+    },
 ];
 
 /// Movimiento del grupo A con ese número.
@@ -444,6 +795,14 @@ fn nombre_frase(m: &MovNuevo, espanol: bool) -> &'static str {
         836 => "Viento Carámbano",
         617 => "Luz Aniquiladora",
         893 => "Martillo Colosal",
+        593 => "Paso Dimensional",
+        597 => "Niebla Aromática",
+        831 => "Ciclón Primavera",
+        839 => "Mil Púas Tóxicas",
+        841 => "Rencor Reprimido",
+        844 => "Marcha Espectral",
+        858 => "Extracto Picante",
+        865 => "Triple Inmersión",
         _ => m.es,
     }
 }
@@ -671,6 +1030,31 @@ fn animacion(m: &MovNuevo) -> u16 {
         832 => 94,  // Poder Místico: Psíquico
         893 => 152, // Martillo Colosal: Martillazo
         901 => 236, // Luna Roja: Luz Lunar
+        593 => 467, // Paso Dimensional
+        597 => 230, // Niebla Aromática
+        732 => 85, // Pikatormenta
+        777 => 204, // Decoración
+        820 => 225, // Dracoenergía
+        831 => 542, // Ciclón Primavera
+        833 => 394, // Erupción de Ira
+        837 => 14, // Danza Triunfal
+        839 => 42, // Mil Púas Tóxicas
+        840 => 403, // Ala Aural
+        841 => 506, // Rencor Reprimido
+        846 => 542, // Vendaval Gélido
+        847 => 87, // Electormenta
+        848 => 328, // Simún de Arena
+        855 => 94, // Fotocolisión
+        858 => 445, // Extracto Picante
+        865 => 453, // Triple Inmersión
+        873 => 36, // Furia Taurina
+        888 => 60, // Láser Doble
+        896 => 488, // Pirochoque
+        897 => 400, // Ominochoque
+        898 => 441, // Ponzochoque
+        899 => 370, // Pugnachoque
+        900 => 186, // Feerichoque
+        911 => 430, // Tajo Taquión
         _ => m.base,
     }
 }
