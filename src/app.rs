@@ -4,6 +4,7 @@
 //! - el editor trabaja sobre una COPIA: clic (o "Ver") carga un Pokémon en el
 //!   editor, y "Colocar" escribe esa copia en el hueco que se elija.
 
+use boundless::{i18n::tx, tf};
 use crate::editor;
 use crate::mochila::{self, EstadoMochila};
 use crate::widgets::*;
@@ -277,12 +278,11 @@ impl App {
         match std::fs::read(&ruta).map_err(|e| e.to_string()).and_then(Sav::abrir) {
             Ok(s) => {
                 let n = s.avisos.len();
-                let txt = format!(
-                    "Abierta la partida de {} ({} en el equipo, {} en cajas).{}",
+                let txt = tf!("Abierta la partida de {} ({} en el equipo, {} en cajas).{}", "Opened {}'s save ({} in the party, {} in boxes).{}",
                     s.entrenador.nombre,
                     s.equipo.len(),
                     s.n_pokemon_cajas(),
-                    if n > 0 { format!(" {n} aviso(s).") } else { String::new() }
+                    if n > 0 { tf!(" {n} aviso(s).", " {n} warning(s).") } else { String::new() }
                 );
                 self.sav = Some(s);
                 self.deshacer.clear();
@@ -295,12 +295,12 @@ impl App {
                 self.avisar(txt, false, ahora);
                 self.ver_avisos = n > 0;
             }
-            Err(e) => self.avisar(format!("No se ha podido abrir: {e}"), true, ahora),
+            Err(e) => self.avisar(tf!("No se ha podido abrir: {e}", "Could not open: {e}"), true, ahora),
         }
     }
 
     fn dialogo_abrir(&mut self, ahora: f64) {
-        let mut d = rfd::FileDialog::new().add_filter("Partida (.sav)", &["sav"]).add_filter("Todos", &["*"]);
+        let mut d = rfd::FileDialog::new().add_filter(tx("Partida (.sav)", "Save file (.sav)"), &["sav"]).add_filter(tx("Todos", "All"), &["*"]);
         if let Some(dir) = self.ruta.as_ref().and_then(|r| r.parent()) {
             d = d.set_directory(dir);
         }
@@ -317,7 +317,7 @@ impl App {
             let bak = PathBuf::from(format!("{}.bak", ruta.display()));
             if !bak.exists() {
                 if let Err(e) = std::fs::copy(&ruta, &bak) {
-                    self.avisar(format!("No se ha podido crear la copia {}: {e}", bak.display()), true, ahora);
+                    self.avisar(tf!("No se ha podido crear la copia {}: {e}", "Could not create the backup {}: {e}", bak.display()), true, ahora);
                     return false;
                 }
             }
@@ -325,7 +325,7 @@ impl App {
         let (bytes, cambios) = match s.exportar() {
             Ok(x) => x,
             Err(e) => {
-                self.avisar(format!("No se ha guardado: {e}"), true, ahora);
+                self.avisar(tf!("No se ha guardado: {e}", "Not saved: {e}"), true, ahora);
                 return false;
             }
         };
@@ -336,14 +336,14 @@ impl App {
                 let nombre = ruta.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                 self.ruta = Some(ruta);
                 if ok {
-                    self.avisar(format!("Guardado «{nombre}» ({cambios} bloque(s) actualizados). Comprobado al releerlo."), false, ahora);
+                    self.avisar(tf!("Guardado «{nombre}» ({cambios} bloque(s) actualizados). Comprobado al releerlo.", "Saved “{nombre}” ({cambios} block(s) updated). Verified by reading it back."), false, ahora);
                 } else {
-                    self.avisar(format!("Guardado «{nombre}», pero al releerlo hay avisos. Revísalo antes de usarlo."), true, ahora);
+                    self.avisar(tf!("Guardado «{nombre}», pero al releerlo hay avisos. Revísalo antes de usarlo.", "Saved “{nombre}”, but reading it back shows warnings. Check it before using it."), true, ahora);
                 }
                 true
             }
             Err(e) => {
-                self.avisar(format!("No se ha podido guardar: {e}"), true, ahora);
+                self.avisar(tf!("No se ha podido guardar: {e}", "Could not save: {e}"), true, ahora);
                 false
             }
         }
@@ -354,9 +354,9 @@ impl App {
             .ruta
             .as_ref()
             .and_then(|r| r.file_stem())
-            .map(|s| format!("{} - editado.sav", s.to_string_lossy()))
-            .unwrap_or_else(|| "partida editada.sav".into());
-        let mut d = rfd::FileDialog::new().add_filter("Partida (.sav)", &["sav"]).set_file_name(nombre);
+            .map(|s| tf!("{} - editado.sav", "{} - edited.sav", s.to_string_lossy()))
+            .unwrap_or_else(|| tx("partida editada.sav", "edited save.sav").into());
+        let mut d = rfd::FileDialog::new().add_filter(tx("Partida (.sav)", "Save file (.sav)"), &["sav"]).set_file_name(nombre);
         if let Some(dir) = self.ruta.as_ref().and_then(|r| r.parent()) {
             d = d.set_directory(dir);
         }
@@ -379,8 +379,8 @@ impl App {
 
     fn nombre_hueco(&self, s: Sel) -> String {
         match s {
-            Sel::Equipo(i) => format!("Equipo {}", i + 1),
-            Sel::Caja(c, h) => format!("{}, hueco {}", self.sav.as_ref().map(|x| x.nombres_cajas[c].clone()).unwrap_or_default(), h + 1),
+            Sel::Equipo(i) => tf!("Equipo {}", "Party {}", i + 1),
+            Sel::Caja(c, h) => tf!("{}, hueco {}", "{}, slot {}", self.sav.as_ref().map(|x| x.nombres_cajas[c].clone()).unwrap_or_default(), h + 1),
         }
     }
 
@@ -404,7 +404,7 @@ impl App {
     /// Pone (o quita, con None) un Pokémon en un hueco. Devuelve dónde ha quedado.
     fn poner(&mut self, s: Sel, pk: Option<Pk5>) -> Result<Option<Sel>, String> {
         let datos = self.datos;
-        let sav = self.sav.as_mut().ok_or("No hay partida abierta")?;
+        let sav = self.sav.as_mut().ok_or(tx("No hay partida abierta", "No save file open"))?;
         match s {
             Sel::Caja(c, h) => {
                 sav.cajas[c][h].pk = pk;
@@ -426,7 +426,7 @@ impl App {
                         return Ok(None);
                     }
                     if sav.equipo.len() == 1 {
-                        return Err("El equipo no puede quedarse vacío: el juego necesita al menos un Pokémon.".into());
+                        return Err(tx("El equipo no puede quedarse vacío: el juego necesita al menos un Pokémon.", "The party can't be empty: the game needs at least one Pokémon.").into());
                     }
                     sav.equipo.remove(i);
                     Ok(None)
@@ -438,7 +438,7 @@ impl App {
     /// "Colocar": escribe la copia del editor en el hueco.
     fn colocar(&mut self, s: Sel, ahora: f64) {
         let Some(p) = self.editor.clone() else {
-            self.avisar("El editor está vacío: primero carga (Ver) o crea un Pokémon.", true, ahora);
+            self.avisar(tx("El editor está vacío: primero carga (Ver) o crea un Pokémon.", "The editor is empty: first load (View) or create a Pokémon."), true, ahora);
             return;
         };
         match self.poner(s, Some(p.clone())) {
@@ -448,7 +448,7 @@ impl App {
                 self.editor_base = Some(p);
                 self.editor_origen = Some(d);
                 let n = self.nombre_hueco(d);
-                self.avisar(format!("Colocado en {n}. Recuerda guardar la partida."), false, ahora);
+                self.avisar(tf!("Colocado en {n}. Recuerda guardar la partida.", "Placed in {n}. Remember to save the file."), false, ahora);
             }
             Err(e) => self.avisar(e, true, ahora),
         }
@@ -461,7 +461,7 @@ impl App {
                     self.editor_origen = None;
                 }
                 let n = self.nombre_hueco(s);
-                self.avisar(format!("Borrado el Pokémon de {n}. (Ctrl+Z lo recupera)"), false, ahora);
+                self.avisar(tf!("Borrado el Pokémon de {n}. (Ctrl+Z lo recupera)", "Deleted the Pokémon in {n}. (Ctrl+Z brings it back)"), false, ahora);
             }
             Err(e) => self.avisar(e, true, ahora),
         }
@@ -492,7 +492,7 @@ impl App {
                 }
                 (Sel::Equipo(_), Sel::Caja(..)) => {
                     if self.sav.as_ref().map(|s| s.equipo.len()).unwrap_or(0) == 1 && pb.is_none() {
-                        return Err("El equipo no puede quedarse vacío.".into());
+                        return Err(tx("El equipo no puede quedarse vacío.", "The party can't be empty.").into());
                     }
                     self.poner(a, pb)?;
                     self.poner(b, pa)
@@ -528,7 +528,7 @@ impl App {
         self.editor = Some(p);
         self.editor_base = None;
         self.editor_origen = None;
-        self.avisar(format!("{nombre} Nv. {} está en el editor. Clic derecho en un hueco › Colocar.", self.nuevo_nivel), false, ahora);
+        self.avisar(tf!("{nombre} Nv. {} está en el editor. Clic derecho en un hueco › Colocar.", "{nombre} Lv. {} is in the editor. Right-click a slot › Place.", self.nuevo_nivel), false, ahora);
     }
 
     fn importar_showdown(&mut self, ahora: f64) {
@@ -536,7 +536,7 @@ impl App {
         let texto = match texto {
             Ok(t) => t,
             Err(_) => {
-                self.avisar("No hay texto en el portapapeles.", true, ahora);
+                self.avisar(tx("No hay texto en el portapapeles.", "There is no text in the clipboard."), true, ahora);
                 return;
             }
         };
@@ -548,10 +548,10 @@ impl App {
                 self.editor = Some(p);
                 self.editor_base = None;
                 self.editor_origen = None;
-                let extra = if avisos.is_empty() { String::new() } else { format!(" Avisos: {}", avisos.join("; ")) };
-                self.avisar(format!("Importado {n} al editor. Clic derecho en un hueco › Colocar.{extra}"), !avisos.is_empty(), ahora);
+                let extra = if avisos.is_empty() { String::new() } else { tf!(" Avisos: {}", " Warnings: {}", avisos.join("; ")) };
+                self.avisar(tf!("Importado {n} al editor. Clic derecho en un hueco › Colocar.{extra}", "Imported {n} into the editor. Right-click a slot › Place.{extra}"), !avisos.is_empty(), ahora);
             }
-            Err(e) => self.avisar(format!("No se ha podido importar: {e}"), true, ahora),
+            Err(e) => self.avisar(tf!("No se ha podido importar: {e}", "Could not import: {e}"), true, ahora),
         }
     }
 
@@ -591,9 +591,9 @@ impl App {
             Some(prev) => {
                 let inv = prev.aplicar(sav);
                 self.rehacer.push(inv);
-                self.avisar(format!("Deshecho (quedan {} paso(s) para deshacer).", self.deshacer.len()), false, ahora);
+                self.avisar(tf!("Deshecho (quedan {} paso(s) para deshacer).", "Undone ({} step(s) left to undo).", self.deshacer.len()), false, ahora);
             }
-            None => self.avisar("No hay nada que deshacer.", false, ahora),
+            None => self.avisar(tx("No hay nada que deshacer.", "Nothing to undo."), false, ahora),
         }
     }
 
@@ -604,9 +604,9 @@ impl App {
             Some(sig) => {
                 let inv = sig.aplicar(sav);
                 self.deshacer.push(inv);
-                self.avisar(format!("Rehecho (quedan {} paso(s) para rehacer).", self.rehacer.len()), false, ahora);
+                self.avisar(tf!("Rehecho (quedan {} paso(s) para rehacer).", "Redone ({} step(s) left to redo).", self.rehacer.len()), false, ahora);
             }
-            None => self.avisar("No hay nada que rehacer.", false, ahora),
+            None => self.avisar(tx("No hay nada que rehacer.", "Nothing to redo."), false, ahora),
         }
     }
 
@@ -619,18 +619,18 @@ impl App {
             .show(ui, |ui| {
                 egui::MenuBar::new().ui(ui, |ui| {
                     let hay = self.sav.is_some();
-                    ui.menu_button("Archivo", |ui| {
-                        if ui.add(egui::Button::new("Abrir...").shortcut_text("Ctrl+O")).clicked() {
+                    ui.menu_button(tx("Archivo", "File"), |ui| {
+                        if ui.add(egui::Button::new(tx("Abrir...", "Open...")).shortcut_text("Ctrl+O")).clicked() {
                             ui.close();
                             self.dialogo_abrir(ahora);
                         }
-                        if ui.add_enabled(hay, egui::Button::new("Guardar como...").shortcut_text("Ctrl+S")).clicked() {
+                        if ui.add_enabled(hay, egui::Button::new(tx("Guardar como...", "Save as...")).shortcut_text("Ctrl+S")).clicked() {
                             ui.close();
                             self.dialogo_guardar_como(ahora);
                         }
                         if ui
-                            .add_enabled(hay, egui::Button::new("Guardar (sobrescribir)"))
-                            .on_hover_text("Sobrescribe el archivo abierto; antes crea una copia .bak")
+                            .add_enabled(hay, egui::Button::new(tx("Guardar (sobrescribir)", "Save (overwrite)")))
+                            .on_hover_text(tx("Sobrescribe el archivo abierto; antes crea una copia .bak", "Overwrites the open file; makes a .bak copy first"))
                             .clicked()
                         {
                             ui.close();
@@ -639,72 +639,72 @@ impl App {
                             }
                         }
                         ui.separator();
-                        if ui.button("Salir").clicked() {
+                        if ui.button(tx("Salir", "Exit")).clicked() {
                             ui.close();
                             ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
                         }
                     });
-                    ui.menu_button("Editar", |ui| {
-                        let t = format!("Deshacer ({})", self.deshacer.len() + self.pendiente.is_some() as usize);
+                    ui.menu_button(tx("Editar", "Edit"), |ui| {
+                        let t = tf!("Deshacer ({})", "Undo ({})", self.deshacer.len() + self.pendiente.is_some() as usize);
                         if ui.add_enabled(hay, egui::Button::new(t).shortcut_text("Ctrl+Z")).clicked() {
                             ui.close();
                             self.deshacer_paso(ahora);
                         }
-                        let t = format!("Rehacer ({})", self.rehacer.len());
+                        let t = tf!("Rehacer ({})", "Redo ({})", self.rehacer.len());
                         if ui.add_enabled(hay, egui::Button::new(t).shortcut_text("Ctrl+Y")).clicked() {
                             ui.close();
                             self.rehacer_paso(ahora);
                         }
                     });
-                    ui.menu_button("Herramientas", |ui| {
-                        if ui.add_enabled(hay, egui::Button::new("Nuevo Pokémon...")).clicked() {
+                    ui.menu_button(tx("Herramientas", "Tools"), |ui| {
+                        if ui.add_enabled(hay, egui::Button::new(tx("Nuevo Pokémon...", "New Pokémon..."))).clicked() {
                             ui.close();
                             self.nuevo_destino = None;
                             self.ver_nuevo = true;
                         }
                         ui.menu_button("Showdown", |ui| {
-                            if ui.add_enabled(hay, egui::Button::new("Importar set desde el portapapeles")).clicked() {
+                            if ui.add_enabled(hay, egui::Button::new(tx("Importar set desde el portapapeles", "Import set from clipboard"))).clicked() {
                                 ui.close();
                                 self.importar_showdown(ahora);
                             }
                             ui.separator();
-                            if ui.add_enabled(self.editor.is_some(), egui::Button::new("Exportar al portapapeles")).clicked() {
+                            if ui.add_enabled(self.editor.is_some(), egui::Button::new(tx("Exportar al portapapeles", "Export to clipboard"))).clicked() {
                                 ui.close();
                                 if let Some(p) = &self.editor {
                                     let t = crate::showdown::exportar(self.datos, p);
                                     ui.ctx().copy_text(t);
-                                    self.avisar("Copiado al portapapeles en formato Showdown.", false, ahora);
+                                    self.avisar(tx("Copiado al portapapeles en formato Showdown.", "Copied to the clipboard in Showdown format."), false, ahora);
                                 }
                             }
-                            if ui.add_enabled(hay, egui::Button::new("Exportar equipo al portapapeles")).clicked() {
+                            if ui.add_enabled(hay, egui::Button::new(tx("Exportar equipo al portapapeles", "Export party to clipboard"))).clicked() {
                                 ui.close();
                                 if let Some(s) = &self.sav {
                                     let t: Vec<String> = s.equipo.iter().filter_map(|h| h.pk.as_ref()).map(|p| crate::showdown::exportar(self.datos, p)).collect();
                                     ui.ctx().copy_text(t.join("\n"));
-                                    self.avisar(format!("Equipo copiado ({} Pokémon) en formato Showdown.", t.len()), false, ahora);
+                                    self.avisar(tf!("Equipo copiado ({} Pokémon) en formato Showdown.", "Party copied ({} Pokémon) in Showdown format.", t.len()), false, ahora);
                                 }
                             }
-                            if ui.add_enabled(hay, egui::Button::new("Exportar caja actual al portapapeles")).clicked() {
+                            if ui.add_enabled(hay, egui::Button::new(tx("Exportar caja actual al portapapeles", "Export current box to clipboard"))).clicked() {
                                 ui.close();
                                 if let Some(s) = &self.sav {
                                     let t: Vec<String> = s.cajas[self.caja].iter().filter_map(|h| h.pk.as_ref()).map(|p| crate::showdown::exportar(self.datos, p)).collect();
                                     ui.ctx().copy_text(t.join("\n"));
-                                    self.avisar(format!("Caja copiada ({} Pokémon) en formato Showdown.", t.len()), false, ahora);
+                                    self.avisar(tf!("Caja copiada ({} Pokémon) en formato Showdown.", "Box copied ({} Pokémon) in Showdown format.", t.len()), false, ahora);
                                 }
                             }
                         });
                         ui.separator();
-                        if ui.add_enabled(hay, egui::Button::new("Mochila...")).clicked() {
+                        if ui.add_enabled(hay, egui::Button::new(tx("Mochila...", "Bag..."))).clicked() {
                             ui.close();
                             self.ver_mochila = true;
                         }
-                        if ui.add_enabled(hay, egui::Button::new("Avisos de la partida...")).clicked() {
+                        if ui.add_enabled(hay, egui::Button::new(tx("Avisos de la partida...", "Save file warnings..."))).clicked() {
                             ui.close();
                             self.ver_avisos = true;
                         }
                     });
-                    ui.menu_button("Opciones", |ui| {
-                        ui.menu_button("Idioma de los nombres", |ui| {
+                    ui.menu_button(tx("Opciones", "Options"), |ui| {
+                        ui.menu_button(tx("Idioma", "Language"), |ui| {
                             if ui.radio(self.idioma == Idioma::Es, "Español").clicked() {
                                 self.cambiar_idioma(Idioma::Es);
                                 ui.close();
@@ -714,35 +714,35 @@ impl App {
                                 ui.close();
                             }
                         });
-                        ui.menu_button("Motor de dibujo", |ui| {
+                        ui.menu_button(tx("Motor de dibujo", "Renderer"), |ui| {
                             let actual = if self.motor_actual_gpu { "OpenGL (GPU)" } else { "CPU" };
-                            ui.label(RichText::new(format!("Ahora: {actual}. El cambio se aplica al reiniciar.")).small().color(TEXTO_SUAVE()));
-                            if ui.radio(!self.motor_gpu, "CPU (gasta menos memoria)").clicked() {
+                            ui.label(RichText::new(tf!("Ahora: {actual}. El cambio se aplica al reiniciar.", "Now: {actual}. The change applies after restarting.")).small().color(TEXTO_SUAVE()));
+                            if ui.radio(!self.motor_gpu, tx("CPU (gasta menos memoria)", "CPU (uses less memory)")).clicked() {
                                 self.motor_gpu = false;
                                 guardar_config(self.claro, self.idioma, self.zoom, self.motor_gpu);
                                 ui.close();
                             }
-                            if ui.radio(self.motor_gpu, "OpenGL (usa la tarjeta gráfica)").clicked() {
+                            if ui.radio(self.motor_gpu, tx("OpenGL (usa la tarjeta gráfica)", "OpenGL (uses the graphics card)")).clicked() {
                                 self.motor_gpu = true;
                                 guardar_config(self.claro, self.idioma, self.zoom, self.motor_gpu);
                                 ui.close();
                             }
                         });
-                        if ui.button("Buscar actualizaciones").clicked() {
+                        if ui.button(tx("Buscar actualizaciones", "Check for updates")).clicked() {
                             ui.close();
                             self.busqueda = Some(crate::actualizar::buscar_en_segundo_plano());
                             self.busqueda_manual = true;
-                            self.avisar("Buscando actualizaciones...", false, ahora);
+                            self.avisar(tx("Buscando actualizaciones...", "Checking for updates..."), false, ahora);
                         }
                         ui.label(RichText::new(format!("OryzaLab {}", crate::actualizar::VERSION)).small().color(TEXTO_SUAVE()));
                         ui.separator();
-                        ui.menu_button("Tema", |ui| {
+                        ui.menu_button(tx("Tema", "Theme"), |ui| {
                             let ctx = ui.ctx().clone();
-                            if ui.radio(!self.claro, "Oscuro").clicked() {
+                            if ui.radio(!self.claro, tx("Oscuro", "Dark")).clicked() {
                                 self.cambiar_tema(&ctx, false);
                                 ui.close();
                             }
-                            if ui.radio(self.claro, "Claro").clicked() {
+                            if ui.radio(self.claro, tx("Claro", "Light")).clicked() {
                                 self.cambiar_tema(&ctx, true);
                                 ui.close();
                             }
@@ -754,7 +754,7 @@ impl App {
                             let nombre = self.ruta.as_ref().and_then(|r| r.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                             ui.label(RichText::new(format!("{}  ·  ID {:05}  ·  {}", e.nombre, e.tid, nombre)).color(TEXTO_SUAVE()));
                             if s.hay_cambios() {
-                                ui.label(RichText::new("Cambios sin guardar").color(AVISO()));
+                                ui.label(RichText::new(tx("Cambios sin guardar", "Unsaved changes")).color(AVISO()));
                             }
                         }
                     });
@@ -772,7 +772,7 @@ impl App {
                 _ => {
                     ui.label(
                         RichText::new(
-                            "Clic: seleccionar   ·   Clic derecho: Ver, Colocar, Borrar   ·   Arrastrar: mover o intercambiar   ·   Ctrl+Z / Ctrl+Y: deshacer / rehacer",
+                            tx("Clic: seleccionar   ·   Clic derecho: Ver, Colocar, Borrar   ·   Arrastrar: mover o intercambiar   ·   Ctrl+Z / Ctrl+Y: deshacer / rehacer", "Click: select   ·   Right-click: View, Place, Delete   ·   Drag: move or swap   ·   Ctrl+Z / Ctrl+Y: undo / redo"),
                         )
                         .small()
                         .color(TEXTO_SUAVE()),
@@ -806,20 +806,20 @@ impl App {
                 glifo(ui, Glifo::Estrella, 13.0, ORO());
             }
         });
-        ui.label(format!("Habilidad: {}", Datos::nombre(&n.habilidades, pk.habilidad() as usize)));
-        ui.label(format!("Nivel: {}", pk.nivel(d)));
+        ui.label(tf!("Habilidad: {}", "Ability: {}", Datos::nombre(&n.habilidades, pk.habilidad() as usize)));
+        ui.label(tf!("Nivel: {}", "Level: {}", pk.nivel(d)));
         if pk.objeto() != 0 {
             ui.horizontal(|ui| {
                 icono_objeto(ui, pk.objeto(), 20.0);
-                ui.label(format!("Objeto: {}", Datos::nombre(&n.objetos, pk.objeto() as usize)));
+                ui.label(tf!("Objeto: {}", "Item: {}", Datos::nombre(&n.objetos, pk.objeto() as usize)));
             });
         }
-        let et = ["PS", "Atq", "Def", "Vel", "AtE", "DfE"];
+        let et = [tx("PS", "HP"), tx("Atq", "Atk"), "Def", tx("Vel", "Spe"), tx("AtE", "SpA"), tx("DfE", "SpD")];
         let ev: Vec<String> = ORDEN_VISUAL.iter().map(|&i| format!("{} {}", pk.ev(i), et[i])).collect();
         let iv: Vec<String> = ORDEN_VISUAL.iter().map(|&i| format!("{} {}", pk.iv(i), et[i])).collect();
         ui.label(RichText::new(format!("EVs: {}", ev.join(" / "))).small());
         ui.label(RichText::new(format!("IVs: {}", iv.join(" / "))).small());
-        ui.label(format!("Naturaleza {}", Datos::nombre(&n.naturalezas, pk.naturaleza() as usize)));
+        ui.label(tf!("Naturaleza {}", "{} nature", Datos::nombre(&n.naturalezas, pk.naturaleza() as usize)));
         ui.separator();
         for i in 0..4 {
             let m = pk.movimiento(i);
@@ -834,7 +834,7 @@ impl App {
             });
         }
         ui.separator();
-        ui.label(RichText::new(format!("Lugar: {}", n.lugar(pk.lugar_encuentro()))).small().color(TEXTO_SUAVE()));
+        ui.label(RichText::new(tf!("Lugar: {}", "Location: {}", n.lugar(pk.lugar_encuentro()))).small().color(TEXTO_SUAVE()));
     }
 
     fn hueco(&mut self, ui: &mut egui::Ui, s: Sel, tam: f32, sobre_fondo: bool, ahora: f64) {
@@ -920,25 +920,25 @@ impl App {
         };
         let hay_editor = self.editor.is_some();
         resp.context_menu(|ui| {
-            if ui.add_enabled(pk.is_some(), egui::Button::new("Ver")).clicked() {
+            if ui.add_enabled(pk.is_some(), egui::Button::new(tx("Ver", "View"))).clicked() {
                 self.ver(s);
                 ui.close();
             }
             if ui
-                .add_enabled(hay_editor, egui::Button::new("Colocar"))
-                .on_hover_text("Escribe aquí el Pokémon del editor")
+                .add_enabled(hay_editor, egui::Button::new(tx("Colocar", "Place")))
+                .on_hover_text(tx("Escribe aquí el Pokémon del editor", "Writes the editor's Pokémon here"))
                 .clicked()
             {
                 self.colocar(s, ahora);
                 ui.close();
             }
-            if ui.add_enabled(pk.is_some(), egui::Button::new(RichText::new("Borrar").color(ERROR()))).clicked() {
+            if ui.add_enabled(pk.is_some(), egui::Button::new(RichText::new(tx("Borrar", "Delete")).color(ERROR()))).clicked() {
                 self.borrar(s, ahora);
                 ui.close();
             }
             if pk.is_none() {
                 ui.separator();
-                if ui.button("Nuevo Pokémon aquí...").clicked() {
+                if ui.button(tx("Nuevo Pokémon aquí...", "New Pokémon here...")).clicked() {
                     self.sel = Some(s);
                     self.nuevo_destino = Some(s);
                     self.ver_nuevo = true;
@@ -957,7 +957,7 @@ impl App {
             // (la lupa ocupa unos 140 px: icono, −, porcentaje y +)
             let esp = ui.spacing().item_spacing.x;
             let ancho_boton = ((ancho - 140.0 - 3.0 * esp) / 3.0).clamp(44.0, 64.0);
-            for (p, t) in [(PestanaDer::Caja, "Caja"), (PestanaDer::Equipo, "Equipo"), (PestanaDer::Sav, "SAV")] {
+            for (p, t) in [(PestanaDer::Caja, tx("Caja", "Box")), (PestanaDer::Equipo, tx("Equipo", "Party")), (PestanaDer::Sav, "SAV")] {
                 if ui.add(egui::Button::new(t).selected(self.derecha == p).min_size(vec2(ancho_boton, 26.0))).clicked() {
                     self.derecha = p;
                 }
@@ -965,14 +965,14 @@ impl App {
             // Lupa: tamaño de las casillas
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let mut cambiar = 0.0;
-                if ui.add_enabled(self.zoom < ZOOM_MAX - 0.01, egui::Button::new(RichText::new("+").strong()).min_size(vec2(26.0, 26.0))).on_hover_text("Casillas más grandes").clicked() {
+                if ui.add_enabled(self.zoom < ZOOM_MAX - 0.01, egui::Button::new(RichText::new("+").strong()).min_size(vec2(26.0, 26.0))).on_hover_text(tx("Casillas más grandes", "Bigger slots")).clicked() {
                     cambiar = 0.1;
                 }
                 ui.label(RichText::new(format!("{:.0}%", self.zoom * 100.0)).small().color(TEXTO_SUAVE()));
-                if ui.add_enabled(self.zoom > ZOOM_MIN + 0.01, egui::Button::new(RichText::new("−").strong()).min_size(vec2(26.0, 26.0))).on_hover_text("Casillas más pequeñas (para ver la caja entera)").clicked() {
+                if ui.add_enabled(self.zoom > ZOOM_MIN + 0.01, egui::Button::new(RichText::new("−").strong()).min_size(vec2(26.0, 26.0))).on_hover_text(tx("Casillas más pequeñas (para ver la caja entera)", "Smaller slots (to see the whole box)")).clicked() {
                     cambiar = -0.1;
                 }
-                glifo(ui, Glifo::Buscar, 16.0, GLIFO()).on_hover_text("Tamaño de las casillas");
+                glifo(ui, Glifo::Buscar, 16.0, GLIFO()).on_hover_text(tx("Tamaño de las casillas", "Slot size"));
                 if cambiar != 0.0 {
                     self.zoom = ((self.zoom + cambiar) * 10.0).round() / 10.0;
                     self.zoom = self.zoom.clamp(ZOOM_MIN, ZOOM_MAX);
@@ -990,7 +990,7 @@ impl App {
             PestanaDer::Caja => {
                 let nombres = self.sav.as_ref().map(|s| s.nombres_cajas.clone()).unwrap_or_default();
                 ui.horizontal(|ui| {
-                    if boton(ui, Glifo::Izquierda, "").on_hover_text("Caja anterior").clicked() {
+                    if boton(ui, Glifo::Izquierda, "").on_hover_text(tx("Caja anterior", "Previous box")).clicked() {
                         self.caja = (self.caja + N_CAJAS - 1) % N_CAJAS;
                     }
                     egui::ComboBox::from_id_salt("caja")
@@ -1003,7 +1003,7 @@ impl App {
                                 ui.selectable_value(&mut self.caja, i, format!("{n}   ({cuenta}/30)"));
                             }
                         });
-                    if boton(ui, Glifo::Derecha, "").on_hover_text("Caja siguiente").clicked() {
+                    if boton(ui, Glifo::Derecha, "").on_hover_text(tx("Caja siguiente", "Next box")).clicked() {
                         self.caja = (self.caja + 1) % N_CAJAS;
                     }
                 });
@@ -1059,37 +1059,37 @@ impl App {
     fn ventana_nuevo(&mut self, ctx: &egui::Context, ahora: f64) {
         let mut abierto = self.ver_nuevo;
         let mut cerrar = false;
-        egui::Window::new("Nuevo Pokémon").open(&mut abierto).collapsible(false).resizable(false).default_pos([420.0, 160.0]).show(ctx, |ui| {
+        egui::Window::new(tx("Nuevo Pokémon", "New Pokémon")).open(&mut abierto).collapsible(false).resizable(false).default_pos([420.0, 160.0]).show(ctx, |ui| {
             let n = self.datos.n(self.idioma);
             let total = self.datos.num_especies();
             ui.horizontal(|ui| {
-                ui.label(RichText::new("Especie").color(TEXTO_SUAVE()));
+                ui.label(RichText::new(tx("Especie", "Species")).color(TEXTO_SUAVE()));
                 combo_busqueda(ui, "nueva_especie", &mut self.nueva_especie, &n.especies, 200.0, &|i| i > 0 && i < total && !n.especies[i].is_empty());
-                ui.label(RichText::new("Nivel").color(TEXTO_SUAVE()));
+                ui.label(RichText::new(tx("Nivel", "Level")).color(TEXTO_SUAVE()));
                 ui.add(egui::DragValue::new(&mut self.nuevo_nivel).clamp_existing_to_range(false).range(1..=100));
             });
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
                 if let Some(s) = self.nuevo_destino {
-                    let t = format!("Crear en {}", self.nombre_hueco(s));
+                    let t = tf!("Crear en {}", "Create in {}", self.nombre_hueco(s));
                     if ui.add(egui::Button::new(RichText::new(t).strong()).fill(ACENTO_SUAVE())).clicked() {
                         self.nuevo_en_editor(ahora);
                         self.colocar(s, ahora);
                         cerrar = true;
                     }
                 }
-                if ui.button("Cargar en el editor").on_hover_text("Luego: clic derecho en un hueco › Colocar").clicked() {
+                if ui.button(tx("Cargar en el editor", "Load into the editor")).on_hover_text(tx("Luego: clic derecho en un hueco › Colocar", "Then: right-click a slot › Place")).clicked() {
                     self.nuevo_en_editor(ahora);
                     cerrar = true;
                 }
-                if ui.button("Crear en el primer hueco libre").clicked() {
+                if ui.button(tx("Crear en el primer hueco libre", "Create in the first free slot")).clicked() {
                     match self.primer_hueco_libre() {
                         Some(s) => {
                             self.nuevo_en_editor(ahora);
                             self.colocar(s, ahora);
                             cerrar = true;
                         }
-                        None => self.avisar("No queda ningún hueco libre.", true, ahora),
+                        None => self.avisar(tx("No queda ningún hueco libre.", "There are no free slots left."), true, ahora),
                     }
                 }
             });
@@ -1106,14 +1106,14 @@ impl App {
         let total_cajas = s.n_pokemon_cajas();
         marco(ui, |ui| {
             ui.set_width(ancho - 10.0);
-            titulo_seccion(ui, "Partida");
+            titulo_seccion(ui, tx("Partida", "Save file"));
             egui::Grid::new("sav_info").num_columns(2).spacing([10.0, 4.0]).show(ui, |ui| {
                 for (k, v) in [
-                    ("Entrenador:", e.nombre.clone()),
-                    ("ID / ID secreto:", format!("{:05} / {:05}", e.tid, e.sid)),
-                    ("Pokémon en cajas:", total_cajas.to_string()),
-                    ("Copia leída:", if base == 0 { "principal".into() } else { "de seguridad (0xC5000)".to_string() }),
-                    ("Veces guardada:", contador.to_string()),
+                    (tx("Entrenador:", "Trainer:"), e.nombre.clone()),
+                    (tx("ID / ID secreto:", "ID / Secret ID:"), format!("{:05} / {:05}", e.tid, e.sid)),
+                    (tx("Pokémon en cajas:", "Pokémon in boxes:"), total_cajas.to_string()),
+                    (tx("Copia leída:", "Copy read:"), if base == 0 { tx("principal", "main").into() } else { tx("de seguridad (0xC5000)", "backup (0xC5000)").to_string() }),
+                    (tx("Veces guardada:", "Times saved:"), contador.to_string()),
                 ] {
                     etiqueta(ui, k);
                     ui.label(v);
@@ -1124,10 +1124,10 @@ impl App {
         ui.add_space(10.0);
         let bw = (ancho - 8.0) / 2.0;
         egui::Grid::new("sav_botones").spacing([8.0, 8.0]).show(ui, |ui| {
-            if ui.add(egui::Button::new("Mochila").min_size(vec2(bw, 40.0))).clicked() {
+            if ui.add(egui::Button::new(tx("Mochila", "Bag")).min_size(vec2(bw, 40.0))).clicked() {
                 self.ver_mochila = true;
             }
-            let t = if avisos == 0 { "Sumas de comprobación: OK()".to_string() } else { format!("Avisos ({avisos})") };
+            let t = if avisos == 0 { tx("Sumas de comprobación: OK", "Checksums: OK").to_string() } else { tf!("Avisos ({avisos})", "Warnings ({avisos})") };
             if ui.add(egui::Button::new(t).min_size(vec2(bw, 40.0))).clicked() {
                 self.ver_avisos = true;
             }
@@ -1175,12 +1175,12 @@ impl App {
         }
         ui.add_space(4.0);
         for (p, t) in [
-            (Pestana::Inicio, "Inicio"),
-            (Pestana::Encuentro, "Encuentro"),
-            (Pestana::Estadisticas, "Estadísticas"),
-            (Pestana::Movimientos, "Movimientos"),
-            (Pestana::Cosmetica, "Cosmética"),
-            (Pestana::EoVarios, "EO/Varios"),
+            (Pestana::Inicio, tx("Inicio", "Main")),
+            (Pestana::Encuentro, tx("Encuentro", "Met")),
+            (Pestana::Estadisticas, tx("Estadísticas", "Stats")),
+            (Pestana::Movimientos, tx("Movimientos", "Moves")),
+            (Pestana::Cosmetica, tx("Cosmética", "Cosmetic")),
+            (Pestana::EoVarios, tx("EO/Varios", "OT/Misc")),
         ] {
             let activo = self.pestana == p;
             let (r, resp) = ui.allocate_exact_size(vec2(110.0, 42.0), Sense::click());
@@ -1216,29 +1216,29 @@ impl App {
             }
         });
         let nac = d.nacional.get(pk.especie() as usize).copied().unwrap_or(0);
-        let num = if nac > 0 { format!("Nº {nac:03}") } else { format!("#{}", pk.especie()) };
-        ui.label(RichText::new(format!("{}   ·   {}   ·   Nivel {}", Datos::nombre(&n.especies, pk.especie() as usize), num, pk.nivel(d))).size(15.0).color(TEXTO_SUAVE()));
+        let num = if nac > 0 { tf!("Nº {nac:03}", "No. {nac:03}") } else { format!("#{}", pk.especie()) };
+        ui.label(RichText::new(tf!("{}   ·   {}   ·   Nivel {}", "{}   ·   {}   ·   Level {}", Datos::nombre(&n.especies, pk.especie() as usize), num, pk.nivel(d))).size(15.0).color(TEXTO_SUAVE()));
         ui.add_space(2.0);
         let origen = match self.editor_origen {
-            Some(s) => format!("Copia de {}", self.nombre_hueco(s)),
-            None => "Pokémon nuevo (aún no está en ningún hueco)".into(),
+            Some(s) => tf!("Copia de {}", "Copy of {}", self.nombre_hueco(s)),
+            None => tx("Pokémon nuevo (aún no está en ningún hueco)", "New Pokémon (not in any slot yet)").into(),
         };
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(origen).small().color(TEXTO_SUAVE()));
             if self.editor_con_cambios() {
-                ui.label(RichText::new("· Cambios sin colocar").small().strong().color(AVISO()));
+                ui.label(RichText::new(tx("· Cambios sin colocar", "· Changes not placed")).small().strong().color(AVISO()));
             }
         });
         ui.horizontal_wrapped(|ui| {
             if let Some(s) = self.editor_origen {
-                let t = format!("Colocar en {}", self.nombre_hueco(s));
-                if boton(ui, Glifo::Guardar, &t).on_hover_text("Escribe la copia del editor en su hueco").clicked() {
+                let t = tf!("Colocar en {}", "Place in {}", self.nombre_hueco(s));
+                if boton(ui, Glifo::Guardar, &t).on_hover_text(tx("Escribe la copia del editor en su hueco", "Writes the editor's copy to its slot")).clicked() {
                     self.colocar(s, ahora);
                 }
             }
             let hay_base = self.editor_base.is_some();
             ui.add_enabled_ui(self.editor_con_cambios() && hay_base, |ui| {
-                if boton(ui, Glifo::Deshacer, "Descartar cambios").on_hover_text("Vuelve a la copia tal como se cargó").clicked() {
+                if boton(ui, Glifo::Deshacer, tx("Descartar cambios", "Discard changes")).on_hover_text(tx("Vuelve a la copia tal como se cargó", "Goes back to the copy as it was loaded")).clicked() {
                     self.editor = self.editor_base.clone();
                 }
             });
@@ -1249,9 +1249,9 @@ impl App {
         let Some(orig) = self.editor.clone() else {
             ui.add_space(40.0);
             ui.vertical_centered(|ui| {
-                ui.label(RichText::new("El editor está vacío").heading());
+                ui.label(RichText::new(tx("El editor está vacío", "The editor is empty")).heading());
                 ui.label(
-                    RichText::new("Haz clic derecho en un Pokémon de la derecha › Ver para editar una copia, o crea uno nuevo en Herramientas › Nuevo Pokémon.")
+                    RichText::new(tx("Haz clic derecho en un Pokémon de la derecha › Ver para editar una copia, o crea uno nuevo en Herramientas › Nuevo Pokémon.", "Right-click a Pokémon on the right › View to edit a copy, or create a new one in Tools › New Pokémon."))
                         .color(TEXTO_SUAVE()),
                 );
             });
@@ -1292,12 +1292,12 @@ impl App {
             ui.image((tex.id(), vec2(128.0, 128.0)));
             ui.add_space(8.0);
             ui.label(RichText::new("OryzaLab").size(30.0).strong());
-            ui.label(RichText::new("Editor de partidas de Pokémon Boundless Black 2").heading());
-            ui.label(RichText::new(format!("Versión {}", crate::actualizar::VERSION)).small().color(TEXTO_SUAVE()));
+            ui.label(RichText::new(tx("Editor de partidas de Pokémon Boundless Black 2", "Save editor for Pokémon Boundless Black 2")).heading());
+            ui.label(RichText::new(tf!("Versión {}", "Version {}", crate::actualizar::VERSION)).small().color(TEXTO_SUAVE()));
             ui.add_space(6.0);
-            ui.label(RichText::new("Abre tu .sav o arrástralo a esta ventana. El archivo no se toca hasta que guardes.").color(TEXTO_SUAVE()));
+            ui.label(RichText::new(tx("Abre tu .sav o arrástralo a esta ventana. El archivo no se toca hasta que guardes.", "Open your .sav or drag it onto this window. The file isn't touched until you save.")).color(TEXTO_SUAVE()));
             ui.add_space(16.0);
-            if boton(ui, Glifo::Abrir, "Abrir partida...").clicked() {
+            if boton(ui, Glifo::Abrir, tx("Abrir partida...", "Open save file...")).clicked() {
                 self.dialogo_abrir(ahora);
             }
         });
@@ -1336,7 +1336,7 @@ impl App {
                     // Pestañas como las de un navegador: la abierta tiene el color del
                     // contenido y baja hasta el borde, así queda unida a él
                     ui.spacing_mut().item_spacing.x = 2.0;
-                    for (s, t) in [(Seccion::Editor, "Editor"), (Seccion::Randomizer, "Randomizer"), (Seccion::Ayuda, "Ayuda")] {
+                    for (s, t) in [(Seccion::Editor, "Editor"), (Seccion::Randomizer, "Randomizer"), (Seccion::Ayuda, tx("Ayuda", "Help"))] {
                         let activa = self.seccion == s;
                         let (r, resp) = ui.allocate_exact_size(vec2(118.0, barra.height()), Sense::click());
                         sobre_boton |= resp.hovered();
@@ -1380,13 +1380,13 @@ impl App {
                             pintar_glifo(ui.painter(), egui::Rect::from_center_size(r.center(), vec2(14.0, 14.0)), g, col);
                             resp.clicked()
                         };
-                        if boton_ventana(ui, Glifo::Cerrar, true, "Cerrar") {
+                        if boton_ventana(ui, Glifo::Cerrar, true, tx("Cerrar", "Close")) {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }
-                        if boton_ventana(ui, if maximizada { Glifo::Restaurar } else { Glifo::Maximizar }, false, if maximizada { "Restaurar" } else { "Maximizar" }) {
+                        if boton_ventana(ui, if maximizada { Glifo::Restaurar } else { Glifo::Maximizar }, false, if maximizada { tx("Restaurar", "Restore") } else { tx("Maximizar", "Maximize") }) {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximizada));
                         }
-                        if boton_ventana(ui, Glifo::Minimizar, false, "Minimizar") {
+                        if boton_ventana(ui, Glifo::Minimizar, false, tx("Minimizar", "Minimize")) {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                         }
                         ui.add_space(8.0);
@@ -1394,7 +1394,7 @@ impl App {
                         ui.painter().rect_filled(r, CornerRadius::ZERO, BORDE());
                         ui.add_space(6.0);
                         let g = if self.claro { Glifo::Luna } else { Glifo::Sol };
-                        let ayuda = if self.claro { "Cambiar a modo oscuro" } else { "Cambiar a modo claro" };
+                        let ayuda = if self.claro { tx("Cambiar a modo oscuro", "Switch to dark mode") } else { tx("Cambiar a modo claro", "Switch to light mode") };
                         if boton_ventana(ui, g, false, ayuda) {
                             let claro = !self.claro;
                             self.cambiar_tema(&ctx, claro);
@@ -1459,7 +1459,7 @@ impl App {
             ui.add_space(4.0);
             // Etiqueta del tamaño del texto (un Frame ocuparía todo el ancho)
             ui.add(
-                egui::Button::new(RichText::new("Próximamente").strong().color(TEXTO()))
+                egui::Button::new(RichText::new(tx("Próximamente", "Coming soon")).strong().color(TEXTO()))
                     .fill(ACENTO_SUAVE())
                     .stroke(Stroke::NONE)
                     .corner_radius(CornerRadius::same(10))
@@ -1471,7 +1471,7 @@ impl App {
                     .color(TEXTO_SUAVE()),
             );
             ui.add_space(8.0);
-            ui.label(RichText::new("Cuando esté lista, OryzaLab te avisará para actualizar.").small().color(TEXTO_SUAVE()));
+            ui.label(RichText::new(tx("Cuando esté lista, OryzaLab te avisará para actualizar.", "When it's ready, OryzaLab will let you know so you can update.")).small().color(TEXTO_SUAVE()));
         });
     }
 
@@ -1496,33 +1496,33 @@ impl App {
             ui.add_space(12.0);
         };
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            ui.label(RichText::new("Ayuda").size(26.0).strong());
-            ui.label(RichText::new(format!("OryzaLab {} · cómo funciona", crate::actualizar::VERSION)).color(TEXTO_SUAVE()));
+            ui.label(RichText::new(tx("Ayuda", "Help")).size(26.0).strong());
+            ui.label(RichText::new(tf!("OryzaLab {} · cómo funciona", "OryzaLab {} · how it works", crate::actualizar::VERSION)).color(TEXTO_SUAVE()));
             ui.add_space(14.0);
-            seccion(ui, "Editor", "partida .sav", &[
-                "Abre tu partida en Archivo › Abrir, o arrastra el archivo .sav a la ventana. El archivo no se toca hasta que guardes.",
-                "A la derecha están el Equipo, las 40 cajas y la pestaña SAV (con la Mochila).",
-                "Clic en un hueco: lo selecciona. Clic derecho › Ver: carga una copia del Pokémon en el editor de la izquierda.",
-                "Lo que cambies en el editor no se aplica hasta que hagas clic derecho en un hueco › Colocar (o pulses «Colocar en …»).",
-                "Arrastra un Pokémon para moverlo o intercambiarlo. Clic derecho › Borrar lo quita.",
-                "Herramientas › Nuevo Pokémon crea uno; Herramientas › Showdown importa y exporta sets.",
-                "Guarda con Archivo › Guardar como (un .sav nuevo) o Guardar (sobrescribe y deja una copia .bak).",
-                "Pon el .sav guardado junto a la ROM con el mismo nombre que ella, con el juego cerrado.",
+            seccion(ui, "Editor", tx("partida .sav", ".sav save file"), &[
+                tx("Abre tu partida en Archivo › Abrir, o arrastra el archivo .sav a la ventana. El archivo no se toca hasta que guardes.", "Open your save in File › Open, or drag the .sav file onto the window. The file isn't touched until you save."),
+                tx("A la derecha están el Equipo, las 40 cajas y la pestaña SAV (con la Mochila).", "On the right are the Party, the 40 boxes and the SAV tab (with the Bag)."),
+                tx("Clic en un hueco: lo selecciona. Clic derecho › Ver: carga una copia del Pokémon en el editor de la izquierda.", "Click a slot: selects it. Right-click › View: loads a copy of the Pokémon into the editor on the left."),
+                tx("Lo que cambies en el editor no se aplica hasta que hagas clic derecho en un hueco › Colocar (o pulses «Colocar en …»).", "What you change in the editor isn't applied until you right-click a slot › Place (or press “Place in …”)."),
+                tx("Arrastra un Pokémon para moverlo o intercambiarlo. Clic derecho › Borrar lo quita.", "Drag a Pokémon to move or swap it. Right-click › Delete removes it."),
+                tx("Herramientas › Nuevo Pokémon crea uno; Herramientas › Showdown importa y exporta sets.", "Tools › New Pokémon creates one; Tools › Showdown imports and exports sets."),
+                tx("Guarda con Archivo › Guardar como (un .sav nuevo) o Guardar (sobrescribe y deja una copia .bak).", "Save with File › Save as (a new .sav) or Save (overwrites and keeps a .bak copy)."),
+                tx("Pon el .sav guardado junto a la ROM con el mismo nombre que ella, con el juego cerrado.", "Put the saved .sav next to the ROM with the same name as the ROM, with the game closed."),
             ]);
             seccion(ui, "Randomizer", "ROM .nds", &[
                 "Próximamente: cargarás aquí la ROM (.nds) de Boundless Black 2 y OryzaLab creará una copia aleatorizada.",
                 "La ROM original nunca se modificará.",
             ]);
-            seccion(ui, "Atajos", "teclado", &[
-                "Ctrl+O: abrir · Ctrl+S: guardar como",
-                "Ctrl+Z: deshacer · Ctrl+Y (o Ctrl+Mayús+Z): rehacer",
-                "Lupa (− / +) en la parte derecha: tamaño de las casillas. La línea entre el editor y las cajas se puede arrastrar.",
+            seccion(ui, tx("Atajos", "Shortcuts"), tx("teclado", "keyboard"), &[
+                tx("Ctrl+O: abrir · Ctrl+S: guardar como", "Ctrl+O: open · Ctrl+S: save as"),
+                tx("Ctrl+Z: deshacer · Ctrl+Y (o Ctrl+Mayús+Z): rehacer", "Ctrl+Z: undo · Ctrl+Y (or Ctrl+Shift+Z): redo"),
+                tx("Lupa (− / +) en la parte derecha: tamaño de las casillas. La línea entre el editor y las cajas se puede arrastrar.", "Magnifier (− / +) on the right: slot size. The line between the editor and the boxes can be dragged."),
             ]);
-            seccion(ui, "Consejos", "seguridad", &[
-                "Haz una copia de tu partida antes de editarla.",
-                "OryzaLab recalcula las sumas de comprobación y el resumen SHA-256 que exige Boundless; otros editores no lo hacen y el juego da la partida por borrada.",
-                "No hay comprobaciones de legalidad: es una herramienta para probar.",
-                "Al abrirse, OryzaLab mira si hay una versión nueva y te pregunta si quieres actualizar (Opciones › Buscar actualizaciones).",
+            seccion(ui, tx("Consejos", "Tips"), tx("seguridad", "safety"), &[
+                tx("Haz una copia de tu partida antes de editarla.", "Make a backup of your save before editing it."),
+                tx("OryzaLab recalcula las sumas de comprobación y el resumen SHA-256 que exige Boundless; otros editores no lo hacen y el juego da la partida por borrada.", "OryzaLab recalculates the checksums and the SHA-256 digest Boundless requires; other editors don't, and the game then treats the save as deleted."),
+                tx("No hay comprobaciones de legalidad: es una herramienta para probar.", "There are no legality checks: it's a testing tool."),
+                tx("Al abrirse, OryzaLab mira si hay una versión nueva y te pregunta si quieres actualizar (Opciones › Buscar actualizaciones).", "When it opens, OryzaLab checks for a new version and asks if you want to update (Options › Check for updates)."),
             ]);
         });
     }
@@ -1549,29 +1549,29 @@ impl App {
                 ui.painter().circle_filled(c + vec2(0.0, 10.5), 1.8, TEXTO());
                 ui.add_space(10.0);
                 ui.vertical(|ui| {
-                    ui.label(RichText::new("¿Quieres guardar los cambios de la partida antes de cerrar?").strong().size(16.0));
+                    ui.label(RichText::new(tx("¿Quieres guardar los cambios de la partida antes de cerrar?", "Do you want to save the changes to the save file before closing?")).strong().size(16.0));
                     ui.add_space(4.0);
-                    let mut t = String::from("Los cambios se perderán si no se guardan.");
+                    let mut t = String::from(tx("Los cambios se perderán si no se guardan.", "The changes will be lost if they aren't saved."));
                     if sin_colocar {
-                        t.push_str(" Además, el Pokémon del editor tiene cambios que no se han colocado en ningún hueco.");
+                        t.push_str(tx(" Además, el Pokémon del editor tiene cambios que no se han colocado en ningún hueco.", " Also, the editor's Pokémon has changes that haven't been placed in any slot."));
                     }
                     if !sin_guardar && sin_colocar {
-                        t = "El Pokémon del editor tiene cambios que no se han colocado en ningún hueco; si sales, se perderán.".into();
+                        t = tx("El Pokémon del editor tiene cambios que no se han colocado en ningún hueco; si sales, se perderán.", "The editor's Pokémon has changes that haven't been placed in any slot; if you exit, they'll be lost.").into();
                     }
                     ui.label(RichText::new(t).color(TEXTO_SUAVE()));
                 });
             });
             ui.add_space(18.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add(egui::Button::new("Cancelar").min_size(vec2(110.0, 34.0))).clicked() {
+                if ui.add(egui::Button::new(tx("Cancelar", "Cancel")).min_size(vec2(110.0, 34.0))).clicked() {
                     accion = 3;
                 }
-                if ui.add(egui::Button::new("No guardar").min_size(vec2(110.0, 34.0))).clicked() {
+                if ui.add(egui::Button::new(tx("No guardar", "Don't save")).min_size(vec2(110.0, 34.0))).clicked() {
                     accion = 2;
                 }
                 if sin_guardar {
-                    let b = egui::Button::new(RichText::new("Guardar").strong().color(Color32::WHITE)).fill(ACENTO()).min_size(vec2(110.0, 34.0));
-                    if ui.add(b).on_hover_text("Guarda en el archivo abierto (antes crea una copia .bak)").clicked() {
+                    let b = egui::Button::new(RichText::new(tx("Guardar", "Save")).strong().color(Color32::WHITE)).fill(ACENTO()).min_size(vec2(110.0, 34.0));
+                    if ui.add(b).on_hover_text(tx("Guarda en el archivo abierto (antes crea una copia .bak)", "Saves to the open file (makes a .bak copy first)")).clicked() {
                         accion = 1;
                     }
                 }
@@ -1607,9 +1607,9 @@ impl App {
                     match r {
                         Ok(Some(n)) => self.novedad = Some(n),
                         Ok(None) if self.busqueda_manual => {
-                            self.avisar(format!("Tienes la última versión (OryzaLab {}).", crate::actualizar::VERSION), false, ahora)
+                            self.avisar(tf!("Tienes la última versión (OryzaLab {}).", "You have the latest version (OryzaLab {}).", crate::actualizar::VERSION), false, ahora)
                         }
-                        Err(e) if self.busqueda_manual => self.avisar(format!("No se han podido buscar actualizaciones: {e}"), true, ahora),
+                        Err(e) if self.busqueda_manual => self.avisar(tf!("No se han podido buscar actualizaciones: {e}", "Could not check for updates: {e}"), true, ahora),
                         _ => {}
                     }
                     self.busqueda_manual = false;
@@ -1625,7 +1625,7 @@ impl App {
             .stroke(Stroke::new(1.0, BORDE()))
             .corner_radius(CornerRadius::same(12))
             .inner_margin(egui::Margin::same(20));
-        egui::Window::new("Nueva versión")
+        egui::Window::new(tx("Nueva versión", "New version"))
             .title_bar(false)
             .frame(frame)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
@@ -1633,8 +1633,8 @@ impl App {
             .collapsible(false)
             .show(ctx, |ui| {
                 ui.set_width(440.0);
-                ui.label(RichText::new(format!("Hay una versión nueva de OryzaLab: {}", n.version)).strong().size(17.0));
-                ui.label(RichText::new(format!("Tienes la {}. ¿Quieres actualizar?", crate::actualizar::VERSION)).color(TEXTO_SUAVE()));
+                ui.label(RichText::new(tf!("Hay una versión nueva de OryzaLab: {}", "There's a new version of OryzaLab: {}", n.version)).strong().size(17.0));
+                ui.label(RichText::new(tf!("Tienes la {}. ¿Quieres actualizar?", "You have {}. Do you want to update?", crate::actualizar::VERSION)).color(TEXTO_SUAVE()));
                 if !n.notas.trim().is_empty() {
                     ui.add_space(6.0);
                     egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| {
@@ -1643,14 +1643,14 @@ impl App {
                 }
                 ui.add_space(12.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.add(egui::Button::new("Más tarde").min_size(vec2(100.0, 32.0))).clicked() {
+                    if ui.add(egui::Button::new(tx("Más tarde", "Later")).min_size(vec2(100.0, 32.0))).clicked() {
                         accion = 3;
                     }
-                    if !n.pagina.is_empty() && ui.add(egui::Button::new("Ver novedades").min_size(vec2(120.0, 32.0))).clicked() {
+                    if !n.pagina.is_empty() && ui.add(egui::Button::new(tx("Ver novedades", "What's new")).min_size(vec2(120.0, 32.0))).clicked() {
                         accion = 2;
                     }
                     if n.descarga.is_some() {
-                        let b = egui::Button::new(RichText::new("Actualizar ahora").strong().color(Color32::WHITE)).fill(ACENTO()).min_size(vec2(140.0, 32.0));
+                        let b = egui::Button::new(RichText::new(tx("Actualizar ahora", "Update now")).strong().color(Color32::WHITE)).fill(ACENTO()).min_size(vec2(140.0, 32.0));
                         if ui.add(b).clicked() {
                             accion = 1;
                         }
@@ -1660,17 +1660,17 @@ impl App {
         match accion {
             1 => {
                 if self.sav.as_ref().map(|s| s.hay_cambios()).unwrap_or(false) || self.editor_con_cambios() {
-                    self.avisar("Guarda la partida (y coloca el Pokémon del editor) antes de actualizar.", true, ahora);
+                    self.avisar(tx("Guarda la partida (y coloca el Pokémon del editor) antes de actualizar.", "Save the file (and place the editor's Pokémon) before updating."), true, ahora);
                     return;
                 }
                 let url = n.descarga.clone().unwrap_or_default();
-                self.avisar("Descargando la versión nueva...", false, ahora);
+                self.avisar(tx("Descargando la versión nueva...", "Downloading the new version..."), false, ahora);
                 match crate::actualizar::instalar(&url, self.ruta.as_deref()) {
                     Ok(()) => {
                         self.salir_ya = true;
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
-                    Err(e) => self.avisar(format!("No se ha podido actualizar: {e}"), true, ahora),
+                    Err(e) => self.avisar(tf!("No se ha podido actualizar: {e}", "Could not update: {e}"), true, ahora),
                 }
             }
             2 => ctx.open_url(egui::OpenUrl::new_tab(n.pagina.clone())),
@@ -1683,7 +1683,7 @@ impl App {
         if self.ver_mochila {
             let mut abierto = true;
             let mut msg = None;
-            egui::Window::new("Mochila")
+            egui::Window::new(tx("Mochila", "Bag"))
                 .open(&mut abierto)
                 .default_pos([150.0, 80.0])
                 .default_size([640.0, 560.0])
@@ -1701,9 +1701,9 @@ impl App {
         if self.ver_avisos {
             let avisos = self.sav.as_ref().map(|s| s.avisos.clone()).unwrap_or_default();
             let mut abierto = true;
-            egui::Window::new("Avisos de la partida").open(&mut abierto).collapsible(false).default_width(480.0).show(ctx, |ui| {
+            egui::Window::new(tx("Avisos de la partida", "Save file warnings")).open(&mut abierto).collapsible(false).default_width(480.0).show(ctx, |ui| {
                 if avisos.is_empty() {
-                    ui.label("Todas las sumas de comprobación están bien y no hay Pokémon corruptos.");
+                    ui.label(tx("Todas las sumas de comprobación están bien y no hay Pokémon corruptos.", "All checksums are fine and there are no corrupt Pokémon."));
                 }
                 for a in &avisos {
                     ui.label(format!("- {a}"));

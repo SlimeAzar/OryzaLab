@@ -9,7 +9,7 @@ mod showdown;
 mod ventana_cpu;
 mod widgets;
 
-const TITULO: &str = "OryzaLab · Editor de partidas de Pokémon Boundless Black 2";
+const TITULO: &str = "OryzaLab";
 
 /// Logo de OryzaLab (64x64 RGBA) para el icono de la ventana.
 pub static ICONO_64: &[u8] = include_bytes!("../assets/icono_64.rgba");

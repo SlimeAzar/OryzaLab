@@ -1,6 +1,7 @@
 //! Datos del juego incrustados en el ejecutable (generados por
 //! `herramientas/extraer_datos.py` a partir de la ROM y de la traducción).
 
+use crate::tf;
 use serde::Deserialize;
 use std::collections::HashMap;
 
@@ -97,7 +98,7 @@ impl Nombres {
         };
         match lista.get(i) {
             Some(n) if !n.is_empty() && !n.starts_with('-') => n.clone(),
-            _ => format!("Lugar {codigo}"),
+            _ => tf!("Lugar {codigo}", "Location {codigo}"),
         }
     }
 

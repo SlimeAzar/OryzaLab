@@ -1,6 +1,7 @@
 //! Piezas de interfaz reutilizables: tema azul oscuro, glifos dibujados
 //! (sin emojis), combos con búsqueda e iconos de Pokémon.
 
+use boundless::i18n::tx;
 use boundless::datos::Datos;
 use eframe::egui::{self, pos2, vec2, Color32, CornerRadius, Pos2, Rect, Response, RichText, Sense, Shape, Stroke, TextureHandle, Vec2};
 use std::collections::HashMap;
@@ -15,6 +16,8 @@ pub fn modo_claro() -> bool {
 /// Idioma de los iconos de tipo (inglés si los nombres están en inglés)
 pub fn set_iconos_en(en: bool) {
     ICONOS_EN.store(en, std::sync::atomic::Ordering::Relaxed);
+    // y de toda la interfaz
+    boundless::i18n::set_ingles(en);
 }
 fn idioma_iconos() -> boundless::datos::Idioma {
     if ICONOS_EN.load(std::sync::atomic::Ordering::Relaxed) {
@@ -190,7 +193,7 @@ pub fn insignia_tipo_tam(ui: &mut egui::Ui, nombre: &str, t: u8, escala: f32) {
 
 /// Icono de categoría del movimiento: 0 Estado, 1 Físico, 2 Especial.
 pub fn insignia_categoria(ui: &mut egui::Ui, cat: u8) {
-    let nombre = ["Estado", "Físico", "Especial"].get(cat as usize).copied().unwrap_or("?");
+    let nombre = ["Estado", "Físico", "Especial"].get(cat as usize).map(|n| boundless::i18n::t(n)).unwrap_or("?");
     match textura_tipo(ui.ctx(), 18 + cat as usize).filter(|_| cat < 3) {
         Some(tex) => {
             ui.image((tex.id(), vec2(48.0, 24.0))).on_hover_text(nombre);
@@ -472,7 +475,7 @@ fn combo_busqueda_ex(
         .show_ui(ui, |ui| {
             let primera = ui.data(|d| d.get_temp::<String>(fid)).is_none();
             let mut f: String = ui.data(|d| d.get_temp(fid)).unwrap_or_default();
-            let te = ui.add(egui::TextEdit::singleline(&mut f).hint_text("Buscar por nombre o número").desired_width(ancho.max(220.0)));
+            let te = ui.add(egui::TextEdit::singleline(&mut f).hint_text(tx("Buscar por nombre o número", "Search by name or number")).desired_width(ancho.max(220.0)));
             if primera {
                 te.request_focus();
             }
@@ -542,7 +545,7 @@ pub fn combo_codigos(
         .show_ui(ui, |ui| {
             let primera = ui.data(|d| d.get_temp::<String>(fid)).is_none();
             let mut f: String = ui.data(|d| d.get_temp(fid)).unwrap_or_default();
-            let te = ui.add(egui::TextEdit::singleline(&mut f).hint_text("Buscar").desired_width(ancho.max(220.0)));
+            let te = ui.add(egui::TextEdit::singleline(&mut f).hint_text(tx("Buscar", "Search")).desired_width(ancho.max(220.0)));
             if primera {
                 te.request_focus();
             }

@@ -1,5 +1,6 @@
 //! Exportar e importar Pokémon en el formato de texto de Pokémon Showdown.
 
+use boundless::{i18n::tx, tf};
 use crate::widgets::normalizar;
 use boundless::datos::{Datos, Idioma};
 use boundless::pk5::Pk5;
@@ -88,7 +89,7 @@ pub fn importar(datos: &Datos, idioma: Idioma, ent: &Entrenador, plantilla: Opti
     let sd = &datos.sd;
     let (en, es) = (&datos.en, &datos.es);
     let mut lineas = texto.lines().map(str::trim).filter(|l| !l.is_empty());
-    let primera = lineas.next().ok_or("El portapapeles está vacío.")?;
+    let primera = lineas.next().ok_or(tx("El portapapeles está vacío.", "The clipboard is empty."))?;
     let mut avisos = Vec::new();
 
     // "Mote (Especie) (M) @ Objeto"
@@ -112,7 +113,7 @@ pub fn importar(datos: &Datos, idioma: Idioma, ent: &Entrenador, plantilla: Opti
     let especie = buscar(&especie_txt, &[&sd.especies, &en.especies, &es.especies])
         .or_else(|| especie_txt.split('-').next().and_then(|b| buscar(b, &[&sd.especies, &en.especies, &es.especies])))
         .filter(|&i| i > 0)
-        .ok_or(format!("No se reconoce la especie «{especie_txt}»."))? as u16;
+        .ok_or(tf!("No se reconoce la especie «{especie_txt}».", "Species “{especie_txt}” not recognized."))? as u16;
 
     let mut nivel = 100u8;
     let mut p = boundless::nuevo_pokemon(datos, idioma, ent, especie, 100, plantilla);
@@ -134,7 +135,7 @@ pub fn importar(datos: &Datos, idioma: Idioma, ent: &Entrenador, plantilla: Opti
     if let Some(o) = objeto {
         match buscar(o, &[&sd.objetos, &en.objetos, &es.objetos]) {
             Some(i) => p.set_objeto(i as u16),
-            None => avisos.push(format!("Objeto no reconocido: {o}")),
+            None => avisos.push(tf!("Objeto no reconocido: {o}", "Item not recognized: {o}")),
         }
     }
     let mut n_mov = 0;
@@ -142,7 +143,7 @@ pub fn importar(datos: &Datos, idioma: Idioma, ent: &Entrenador, plantilla: Opti
         if let Some(v) = l.strip_prefix("Ability:") {
             match buscar(v, &[&sd.habilidades, &en.habilidades, &es.habilidades]) {
                 Some(i) => p.set_habilidad(i as u16),
-                None => avisos.push(format!("Habilidad no reconocida: {}", v.trim())),
+                None => avisos.push(tf!("Habilidad no reconocida: {}", "Ability not recognized: {}", v.trim())),
             }
         } else if let Some(v) = l.strip_prefix("Level:") {
             nivel = v.trim().parse::<u8>().unwrap_or(100).clamp(1, 100);
@@ -167,7 +168,7 @@ pub fn importar(datos: &Datos, idioma: Idioma, ent: &Entrenador, plantilla: Opti
         } else if let Some(v) = l.strip_suffix(" Nature") {
             match buscar(v, &[&en.naturalezas, &es.naturalezas]) {
                 Some(i) => p.set_naturaleza(i as u8),
-                None => avisos.push(format!("Naturaleza no reconocida: {v}")),
+                None => avisos.push(tf!("Naturaleza no reconocida: {v}", "Nature not recognized: {v}")),
             }
         } else if let Some(v) = l.strip_prefix('-') {
             let v = v.trim();
@@ -181,7 +182,7 @@ pub fn importar(datos: &Datos, idioma: Idioma, ent: &Entrenador, plantilla: Opti
                         p.set_pp(n_mov, pp);
                         n_mov += 1;
                     }
-                    None => avisos.push(format!("Movimiento no reconocido: {v}")),
+                    None => avisos.push(tf!("Movimiento no reconocido: {v}", "Move not recognized: {v}")),
                 }
             }
         }

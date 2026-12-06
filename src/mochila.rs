@@ -1,5 +1,6 @@
 //! Editor de la mochila.
 
+use boundless::{i18n::tx, tf};
 use crate::widgets::*;
 use boundless::datos::{Datos, Idioma};
 use boundless::sav::{Ranura, Sav, BOLSILLOS};
@@ -35,14 +36,14 @@ pub fn anadir(sav: &mut Sav, datos: &Datos, idioma: Idioma, objeto: u16, cantida
     compactar(b);
     if let Some(r) = b.iter_mut().find(|r| r.objeto == objeto) {
         r.cantidad = (r.cantidad as u32 + cantidad as u32).min(999) as u16;
-        return format!("{nombre}: ahora tienes {} (bolsillo {}).", r.cantidad, BOLSILLOS[bi].0);
+        return tf!("{nombre}: ahora tienes {} (bolsillo {}).", "{nombre}: you now have {} (pocket {}).", r.cantidad, boundless::i18n::t(BOLSILLOS[bi].0));
     }
     match b.iter_mut().find(|r| r.objeto == 0) {
         Some(r) => {
             *r = Ranura { objeto, cantidad: cantidad.clamp(1, 999) };
-            format!("Añadido {nombre} x{} al bolsillo {}.", r.cantidad, BOLSILLOS[bi].0)
+            tf!("Añadido {nombre} x{} al bolsillo {}.", "Added {nombre} x{} to pocket {}.", r.cantidad, boundless::i18n::t(BOLSILLOS[bi].0))
         }
-        None => format!("El bolsillo {} está lleno.", BOLSILLOS[bi].0),
+        None => tf!("El bolsillo {} está lleno.", "Pocket {} is full.", boundless::i18n::t(BOLSILLOS[bi].0)),
     }
 }
 
@@ -51,18 +52,18 @@ pub fn mostrar(ui: &mut egui::Ui, sav: &mut Sav, datos: &Datos, idioma: Idioma, 
     // Añadir rápido
     marco(ui, |ui| {
         ui.set_width(ui.available_width());
-        titulo_seccion(ui, "Añadir objeto");
+        titulo_seccion(ui, tx("Añadir objeto", "Add item"));
         ui.horizontal_wrapped(|ui| {
             icono_objeto(ui, est.nuevo_objeto, 28.0);
             combo_objetos(ui, "nuevo_obj", &mut est.nuevo_objeto, &n.objetos, 240.0, &|i| i > 0 && !n.objetos[i].starts_with('?'));
-            ui.label(RichText::new("Cantidad").color(TEXTO_SUAVE()));
+            ui.label(RichText::new(tx("Cantidad", "Quantity")).color(TEXTO_SUAVE()));
             ui.add(egui::DragValue::new(&mut est.nueva_cantidad).clamp_existing_to_range(false).range(1..=999));
-            if boton(ui, Glifo::Mas, "Añadir").clicked() && est.nuevo_objeto != 0 {
+            if boton(ui, Glifo::Mas, tx("Añadir", "Add")).clicked() && est.nuevo_objeto != 0 {
                 *mensaje = Some(anadir(sav, datos, idioma, est.nuevo_objeto, est.nueva_cantidad));
             }
         });
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Atajos:").small().color(TEXTO_SUAVE()));
+            ui.label(RichText::new(tx("Atajos:", "Shortcuts:")).small().color(TEXTO_SUAVE()));
             for (obj, cant) in [(50u16, 99u16), (1, 10), (23, 50), (28, 50)] {
                 let t = format!("{} x{cant}", Datos::nombre(&n.objetos, obj as usize));
                 if ui.small_button(t).clicked() {
@@ -72,7 +73,7 @@ pub fn mostrar(ui: &mut egui::Ui, sav: &mut Sav, datos: &Datos, idioma: Idioma, 
         });
         let tipo = datos.bolsillo_de(est.nuevo_objeto);
         if let Some(b) = BOLSILLOS.iter().find(|b| b.3 == tipo) {
-            ui.label(RichText::new(format!("Va al bolsillo: {}", b.0)).small().color(TEXTO_SUAVE()));
+            ui.label(RichText::new(tf!("Va al bolsillo: {}", "Goes to pocket: {}", boundless::i18n::t(b.0))).small().color(TEXTO_SUAVE()));
         }
     });
     ui.add_space(8.0);
@@ -81,18 +82,18 @@ pub fn mostrar(ui: &mut egui::Ui, sav: &mut Sav, datos: &Datos, idioma: Idioma, 
     ui.horizontal_wrapped(|ui| {
         for (i, b) in BOLSILLOS.iter().enumerate() {
             let usados = sav.mochila[i].iter().filter(|r| r.objeto != 0).count();
-            let t = format!("{}  {}/{}", b.0, usados, b.2);
+            let t = format!("{}  {}/{}", boundless::i18n::t(b.0), usados, b.2);
             if ui.selectable_label(est.bolsillo == i, t).clicked() {
                 est.bolsillo = i;
             }
         }
     });
     ui.horizontal(|ui| {
-        ui.checkbox(&mut est.todos, "Permitir cualquier objeto en este bolsillo");
-        if ui.button("Ordenar / quitar huecos").clicked() {
+        ui.checkbox(&mut est.todos, tx("Permitir cualquier objeto en este bolsillo", "Allow any item in this pocket"));
+        if ui.button(tx("Ordenar / quitar huecos", "Sort / remove gaps")).clicked() {
             compactar(&mut sav.mochila[est.bolsillo]);
         }
-        if ui.button("Vaciar bolsillo").clicked() {
+        if ui.button(tx("Vaciar bolsillo", "Empty pocket")).clicked() {
             for r in sav.mochila[est.bolsillo].iter_mut() {
                 *r = Ranura::default();
             }
@@ -122,11 +123,11 @@ pub fn mostrar(ui: &mut egui::Ui, sav: &mut Sav, datos: &Datos, idioma: Idioma, 
                 }
                 if r.objeto != 0 {
                     ui.add(egui::DragValue::new(&mut r.cantidad).clamp_existing_to_range(false).range(0..=999).prefix("x"));
-                    if boton(ui, Glifo::Papelera, "").on_hover_text("Quitar").clicked() {
+                    if boton(ui, Glifo::Papelera, "").on_hover_text(tx("Quitar", "Remove")).clicked() {
                         borrar = Some(k);
                     }
                 } else {
-                    ui.label(RichText::new("(hueco libre)").small().color(TEXTO_SUAVE()));
+                    ui.label(RichText::new(tx("(hueco libre)", "(free slot)")).small().color(TEXTO_SUAVE()));
                     ui.label("");
                 }
                 ui.end_row();

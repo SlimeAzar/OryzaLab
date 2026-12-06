@@ -1,5 +1,6 @@
 //! Núcleo del editor de partidas de Pokémon Boundless Black 2.
 
+pub mod i18n;
 pub mod datos;
 pub mod pk5;
 pub mod sav;

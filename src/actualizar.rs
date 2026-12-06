@@ -5,6 +5,7 @@
 //! red al programa. Solo se consulta la API pública de GitHub; no se envía
 //! ningún dato del usuario.
 
+use boundless::{i18n::tx, tf};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::{channel, Receiver};
@@ -46,13 +47,13 @@ pub fn buscar() -> Result<Option<Novedad>, String> {
     let out = curl()
         .args(["-sSL", "--max-time", "15", "-H", "Accept: application/vnd.github+json", "-H", "User-Agent: OryzaLab", &url])
         .output()
-        .map_err(|e| format!("no se ha podido ejecutar curl: {e}"))?;
+        .map_err(|e| tf!("no se ha podido ejecutar curl: {e}", "could not run curl: {e}"))?;
     if !out.status.success() {
-        return Err("sin conexión con GitHub".into());
+        return Err(tx("sin conexión con GitHub", "no connection to GitHub").into());
     }
-    let v: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|_| "respuesta de GitHub no válida".to_string())?;
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|_| tx("respuesta de GitHub no válida", "invalid response from GitHub").to_string())?;
     let Some(tag) = v.get("tag_name").and_then(|t| t.as_str()) else {
-        return Err("todavía no hay ninguna versión publicada".into());
+        return Err(tx("todavía no hay ninguna versión publicada", "no version has been published yet").into());
     };
     if !es_mas_nueva(tag, VERSION) {
         return Ok(None);
@@ -100,25 +101,25 @@ pub fn instalar(url: &str, ruta_sav: Option<&Path>) -> Result<(), String> {
         .arg(&nuevo)
         .arg(url)
         .status()
-        .map_err(|e| format!("no se ha podido ejecutar curl: {e}"))?;
+        .map_err(|e| tf!("no se ha podido ejecutar curl: {e}", "could not run curl: {e}"))?;
     let bytes = std::fs::read(&nuevo).unwrap_or_default();
     // Comprobación mínima: un ejecutable de Windows de tamaño razonable
     if !st.success() || bytes.len() < 1_000_000 || !bytes.starts_with(b"MZ") {
         let _ = std::fs::remove_file(&nuevo);
-        return Err("la descarga no es válida".into());
+        return Err(tx("la descarga no es válida", "the download is not valid").into());
     }
     let viejo = ruta_vieja(&exe);
     let _ = std::fs::remove_file(&viejo);
     // En Windows se puede renombrar el .exe que está en marcha
-    std::fs::rename(&exe, &viejo).map_err(|e| format!("no se puede sustituir el programa: {e}"))?;
+    std::fs::rename(&exe, &viejo).map_err(|e| tf!("no se puede sustituir el programa: {e}", "can't replace the program: {e}"))?;
     if let Err(e) = std::fs::rename(&nuevo, &exe) {
         let _ = std::fs::rename(&viejo, &exe);
-        return Err(format!("no se puede sustituir el programa: {e}"));
+        return Err(tf!("no se puede sustituir el programa: {e}", "can't replace the program: {e}"));
     }
     let mut c = Command::new(&exe);
     if let Some(r) = ruta_sav {
         c.arg(r);
     }
-    c.spawn().map_err(|e| format!("actualizado, pero no se ha podido volver a abrir: {e}"))?;
+    c.spawn().map_err(|e| tf!("actualizado, pero no se ha podido volver a abrir: {e}", "updated, but it couldn't be reopened: {e}"))?;
     Ok(())
 }

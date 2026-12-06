@@ -1,5 +1,6 @@
 //! Pestañas del editor de un Pokémon.
 
+use boundless::{i18n::tx, tf};
 use crate::widgets::*;
 use boundless::datos::{nombre_juego, Datos, Idioma, ENCUENTROS, IDIOMAS, JUEGOS};
 use boundless::pk5::{Pk5, ORDEN_VISUAL};
@@ -35,7 +36,7 @@ pub fn inicio(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5) {
                     pk.set_pid(v);
                 }
             }
-            if boton(ui, Glifo::Dados, "Generar").on_hover_text("PID aleatorio (mantiene el shiny)").clicked() {
+            if boton(ui, Glifo::Dados, tx("Generar", "Generate")).on_hover_text(tx("PID aleatorio (mantiene el shiny)", "Random PID (keeps shininess)")).clicked() {
                 let sh = pk.es_shiny();
                 pk.set_pid(boundless::aleatorio());
                 pk.set_shiny(sh);
@@ -43,7 +44,7 @@ pub fn inicio(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5) {
         });
         ui.end_row();
 
-        etiqueta(ui, "Especie:");
+        etiqueta(ui, tx("Especie:", "Species:"));
         let mut esp = pk.especie();
         let total = datos.num_especies();
         if combo_busqueda(ui, "especie", &mut esp, &n.especies, ANCHO, &|i| i > 0 && i < total && !n.especies[i].is_empty()) {
@@ -58,10 +59,10 @@ pub fn inicio(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5) {
         }
         ui.end_row();
 
-        etiqueta(ui, "Mote:");
+        etiqueta(ui, tx("Mote:", "Nickname:"));
         ui.horizontal(|ui| {
             let mut con = pk.tiene_mote();
-            if ui.checkbox(&mut con, "").on_hover_text("Marcado: tiene mote. Desmarcado: se llama como la especie").changed() {
+            if ui.checkbox(&mut con, "").on_hover_text(tx("Marcado: tiene mote. Desmarcado: se llama como la especie", "Checked: has a nickname. Unchecked: named after the species")).changed() {
                 pk.set_tiene_mote(con);
                 if !con {
                     pk.set_mote(&Datos::nombre(&n.especies, pk.especie() as usize));
@@ -75,25 +76,25 @@ pub fn inicio(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5) {
         });
         ui.end_row();
 
-        etiqueta(ui, "Puntos de experiencia:");
+        etiqueta(ui, tx("Puntos de experiencia:", "Experience points:"));
         ui.horizontal(|ui| {
             let mut e = pk.exp();
             let max = datos.exp_para_nivel(pk.especie(), 100);
             if ui.add(egui::DragValue::new(&mut e).clamp_existing_to_range(false).range(0..=max).speed(20.0)).changed() {
                 pk.set_exp(e);
             }
-            ui.label(RichText::new("Nivel:").color(TEXTO_SUAVE()));
+            ui.label(RichText::new(tx("Nivel:", "Level:")).color(TEXTO_SUAVE()));
             let mut nv = pk.nivel(datos);
             if arrastre_u8(ui, &mut nv, 1, 100) {
                 pk.set_exp(datos.exp_para_nivel(pk.especie(), nv));
             }
-            if ui.small_button("100").on_hover_text("Subir a nivel 100").clicked() {
+            if ui.small_button("100").on_hover_text(tx("Subir a nivel 100", "Raise to level 100")).clicked() {
                 pk.set_exp(max);
             }
         });
         ui.end_row();
 
-        etiqueta(ui, "Naturaleza:");
+        etiqueta(ui, tx("Naturaleza:", "Nature:"));
         let mut nat = pk.naturaleza() as u16;
         if combo_busqueda(ui, "naturaleza", &mut nat, &n.naturalezas, ANCHO, &|_| true) {
             pk.set_naturaleza(nat as u8);
@@ -103,7 +104,7 @@ pub fn inicio(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5) {
         // Solo las formas que tiene la especie; cada una con sus tipos para
         // reconocerla (regionales, megas, Gigamax...)
         let nformas = datos.personal(pk.especie(), 0).map(|p| p.fc.max(1)).unwrap_or(1);
-        etiqueta(ui, "Forma:");
+        etiqueta(ui, tx("Forma:", "Form:"));
         ui.horizontal(|ui| {
             let texto_forma = |f: u8| -> String {
                 let tipos = datos
@@ -113,14 +114,14 @@ pub fn inicio(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5) {
                         if p.t[1] == p.t[0] { t1 } else { format!("{t1} / {}", Datos::nombre(&n.tipos, p.t[1] as usize)) }
                     })
                     .unwrap_or_default();
-                if f == 0 { format!("Normal  ({tipos})") } else { format!("Forma {f}  ({tipos})") }
+                if f == 0 { format!("Normal  ({tipos})") } else { tf!("Forma {f}  ({tipos})", "Form {f}  ({tipos})") }
             };
             let actual = pk.forma();
             let mut elegida = actual;
             ui.add_enabled_ui(nformas > 1, |ui| {
                 egui::ComboBox::from_id_salt("forma")
                     .width(ANCHO)
-                    .selected_text(if actual < nformas { texto_forma(actual) } else { format!("Forma {actual} (no existe)") })
+                    .selected_text(if actual < nformas { texto_forma(actual) } else { tf!("Forma {actual} (no existe)", "Form {actual} (doesn't exist)") })
                     .show_ui(ui, |ui| {
                         for f in 0..nformas {
                             ui.selectable_value(&mut elegida, f, texto_forma(f));
@@ -130,12 +131,12 @@ pub fn inicio(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5) {
             if elegida != actual {
                 pk.set_forma(elegida);
             }
-            let txt = if nformas > 1 { format!("{nformas} formas") } else { "sin otras formas".into() };
+            let txt = if nformas > 1 { tf!("{nformas} formas", "{nformas} forms") } else { tx("sin otras formas", "no other forms").into() };
             ui.label(RichText::new(txt).small().color(TEXTO_SUAVE()));
         });
         ui.end_row();
 
-        etiqueta(ui, "Objeto equipado:");
+        etiqueta(ui, tx("Objeto equipado:", "Held item:"));
         ui.horizontal(|ui| {
             let mut o = pk.objeto();
             if combo_objetos(ui, "objeto", &mut o, &n.objetos, ANCHO, &|i| i == 0 || !n.objetos[i].starts_with('?')) {
@@ -145,7 +146,7 @@ pub fn inicio(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5) {
         });
         ui.end_row();
 
-        etiqueta(ui, "Habilidad:");
+        etiqueta(ui, tx("Habilidad:", "Ability:"));
         ui.vertical(|ui| {
             ui.horizontal(|ui| {
                 let mut h = pk.habilidad();
@@ -156,14 +157,14 @@ pub fn inicio(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5) {
             });
             if let Some(p) = datos.personal(pk.especie(), pk.forma()) {
                 ui.horizontal_wrapped(|ui| {
-                    for (k, et) in ["1", "2", "O"].iter().enumerate() {
+                    for (k, et) in ["1", "2", tx("O", "H")].iter().enumerate() {
                         let id = p.h[k];
                         if id == 0 && k > 0 {
                             continue;
                         }
                         let activo = pk.habilidad() == id;
                         let txt = format!("{et}: {}", Datos::nombre(&n.habilidades, id as usize));
-                        if ui.selectable_label(activo, RichText::new(txt).small()).on_hover_text("Habilidades de la especie (O = oculta)").clicked() {
+                        if ui.selectable_label(activo, RichText::new(txt).small()).on_hover_text(tx("Habilidades de la especie (O = oculta)", "Species abilities (H = hidden)")).clicked() {
                             pk.set_habilidad(id);
                             pk.set_habilidad_oculta(k == 2);
                         }
@@ -173,27 +174,27 @@ pub fn inicio(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5) {
         });
         ui.end_row();
 
-        etiqueta(ui, "Sexo:");
+        etiqueta(ui, tx("Sexo:", "Gender:"));
         ui.horizontal(|ui| {
             let s = pk.sexo();
-            for (v, g, col, tip) in [(0u8, Glifo::Macho, AZUL_MACHO(), "Macho"), (1, Glifo::Hembra, ROSA_HEMBRA(), "Hembra")] {
+            for (v, g, col, tip) in [(0u8, Glifo::Macho, AZUL_MACHO(), tx("Macho", "Male")), (1, Glifo::Hembra, ROSA_HEMBRA(), tx("Hembra", "Female"))] {
                 let r = ui.add(egui::Button::new("").selected(s == v).min_size(egui::vec2(30.0, 24.0))).on_hover_text(tip);
                 pintar_glifo(ui.painter(), r.rect.shrink(5.0), g, if s == v { col } else { GLIFO() });
                 if r.clicked() {
                     pk.set_sexo(v);
                 }
             }
-            if ui.add(egui::Button::new("Sin sexo").selected(s == 2)).clicked() {
+            if ui.add(egui::Button::new(tx("Sin sexo", "Genderless")).selected(s == 2)).clicked() {
                 pk.set_sexo(2);
             }
-            if ui.small_button("Según especie").on_hover_text("Ajusta el sexo al ratio de la especie y al PID").clicked() {
+            if ui.small_button(tx("Según especie", "From species")).on_hover_text(tx("Ajusta el sexo al ratio de la especie y al PID", "Sets the gender from the species ratio and the PID")).clicked() {
                 let s = pk.sexo_por_pid(datos);
                 pk.set_sexo(s);
             }
         });
         ui.end_row();
 
-        etiqueta(ui, "Variocolor:");
+        etiqueta(ui, tx("Variocolor:", "Shiny:"));
         ui.horizontal(|ui| {
             let mut sh = pk.es_shiny();
             if ui.checkbox(&mut sh, "Shiny").changed() {
@@ -205,22 +206,22 @@ pub fn inicio(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5) {
         });
         ui.end_row();
 
-        etiqueta(ui, "Amistad:");
+        etiqueta(ui, tx("Amistad:", "Friendship:"));
         ui.horizontal(|ui| {
             let mut a = pk.amistad();
             if arrastre_u8(ui, &mut a, 0, 255) {
                 pk.set_amistad(a);
             }
-            if ui.small_button("Máx.").clicked() {
+            if ui.small_button(tx("Máx.", "Max")).clicked() {
                 pk.set_amistad(255);
             }
         });
         ui.end_row();
 
-        etiqueta(ui, "Idioma:");
+        etiqueta(ui, tx("Idioma:", "Language:"));
         let mut i = pk.idioma() as u16;
-        let ops: Vec<(u16, String)> = IDIOMAS.iter().map(|(c, n)| (*c as u16, n.to_string())).collect();
-        let actual = IDIOMAS.iter().find(|(c, _)| *c as u16 == i).map(|(_, n)| n.to_string()).unwrap_or(format!("Idioma {i}"));
+        let ops: Vec<(u16, String)> = IDIOMAS.iter().map(|(c, n)| (*c as u16, boundless::i18n::t(n).to_string())).collect();
+        let actual = IDIOMAS.iter().find(|(c, _)| *c as u16 == i).map(|(_, n)| boundless::i18n::t(n).to_string()).unwrap_or(tf!("Idioma {i}", "Language {i}"));
         if combo_codigos(ui, "idioma_pk", &mut i, &ops, actual, ANCHO) {
             pk.set_idioma(i as u8);
         }
@@ -228,7 +229,7 @@ pub fn inicio(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5) {
 
         etiqueta(ui, "");
         let mut h = pk.es_huevo();
-        if ui.checkbox(&mut h, "Huevo").changed() {
+        if ui.checkbox(&mut h, tx("Huevo", "Egg")).changed() {
             pk.set_huevo(h);
         }
         ui.end_row();
@@ -249,16 +250,16 @@ pub fn encuentro(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5)
     let n = datos.n(idioma);
     let lugares = n.lista_lugares();
     rejilla(ui, "encuentro", |ui| {
-        etiqueta(ui, "Juego de origen:");
+        etiqueta(ui, tx("Juego de origen:", "Origin game:"));
         let mut v = pk.version() as u16;
         let ops: Vec<(u16, String)> = JUEGOS.iter().map(|&j| (j as u16, nombre_juego(j, idioma).to_string())).collect();
-        let actual = match nombre_juego(v as u8, idioma) { "" => format!("Juego {v}"), x => x.to_string() };
+        let actual = match nombre_juego(v as u8, idioma) { "" => tf!("Juego {v}", "Game {v}"), x => x.to_string() };
         if combo_codigos(ui, "juego", &mut v, &ops, actual, ANCHO) {
             pk.set_version(v as u8);
         }
         ui.end_row();
 
-        etiqueta(ui, "Lugar:");
+        etiqueta(ui, tx("Lugar:", "Location:"));
         let mut l = pk.lugar_encuentro();
         let actual = n.lugar(l);
         if combo_codigos(ui, "lugar", &mut l, &lugares, actual, ANCHO) {
@@ -278,48 +279,48 @@ pub fn encuentro(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5)
         });
         ui.end_row();
 
-        etiqueta(ui, "Fecha:");
+        etiqueta(ui, tx("Fecha:", "Date:"));
         ui.horizontal(|ui| {
             let mut f = pk.fecha_encuentro();
             if fecha(ui, &mut f) {
                 pk.set_fecha_encuentro(f);
             }
-            if ui.small_button("Hoy").clicked() {
+            if ui.small_button(tx("Hoy", "Today")).clicked() {
                 pk.set_fecha_encuentro(boundless::fecha_hoy());
             }
         });
         ui.end_row();
 
-        etiqueta(ui, "Nivel de encuentro:");
+        etiqueta(ui, tx("Nivel de encuentro:", "Met level:"));
         ui.horizontal(|ui| {
             let mut nv = pk.nivel_encuentro();
             if arrastre_u8(ui, &mut nv, 0, 100) {
                 pk.set_nivel_encuentro(nv);
             }
             let mut f = pk.encuentro_fatidico();
-            if ui.checkbox(&mut f, "Encuentro fatídico").changed() {
+            if ui.checkbox(&mut f, tx("Encuentro fatídico", "Fateful encounter")).changed() {
                 if f { pk.d[0x40] |= 1 } else { pk.d[0x40] &= !1 }
             }
         });
         ui.end_row();
 
-        etiqueta(ui, "Tipo de encuentro:");
+        etiqueta(ui, tx("Tipo de encuentro:", "Encounter type:"));
         let mut t = pk.tipo_encuentro() as u16;
-        let ops: Vec<(u16, String)> = ENCUENTROS.iter().map(|(c, n)| (*c as u16, n.to_string())).collect();
-        let actual = ENCUENTROS.iter().find(|(c, _)| *c as u16 == t).map(|(_, n)| n.to_string()).unwrap_or(format!("Otro ({t})"));
+        let ops: Vec<(u16, String)> = ENCUENTROS.iter().map(|(c, n)| (*c as u16, boundless::i18n::t(n).to_string())).collect();
+        let actual = ENCUENTROS.iter().find(|(c, _)| *c as u16 == t).map(|(_, n)| boundless::i18n::t(n).to_string()).unwrap_or(tf!("Otro ({t})", "Other ({t})"));
         ui.horizontal(|ui| {
             if combo_codigos(ui, "tipo_enc", &mut t, &ops, actual, ANCHO) {
                 pk.set_tipo_encuentro(t as u8);
             }
         })
         .response
-        .on_hover_text("Solo lo usan los Pokémon de 4.ª generación (HGSS, Platino...)");
+        .on_hover_text(tx("Solo lo usan los Pokémon de 4.ª generación (HGSS, Platino...)", "Only used by Gen 4 Pokémon (HGSS, Platinum...)"));
         ui.end_row();
     });
 
     ui.add_space(10.0);
     let mut huevo = pk.lugar_huevo() != 0;
-    if ui.checkbox(&mut huevo, "Como huevo (eclosionó de un huevo)").changed() {
+    if ui.checkbox(&mut huevo, tx("Como huevo (eclosionó de un huevo)", "As egg (hatched from an egg)")).changed() {
         if huevo {
             pk.set_lugar_huevo(60002); // Pareja guardería
             pk.set_fecha_huevo(pk.fecha_encuentro());
@@ -330,16 +331,16 @@ pub fn encuentro(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5)
     }
     ui.add_enabled_ui(huevo, |ui| {
         marco(ui, |ui| {
-            titulo_seccion(ui, "Condiciones del huevo");
+            titulo_seccion(ui, tx("Condiciones del huevo", "Egg details"));
             rejilla(ui, "huevo", |ui| {
-                etiqueta(ui, "Lugar:");
+                etiqueta(ui, tx("Lugar:", "Location:"));
                 let mut l = pk.lugar_huevo();
-                let actual = if l == 0 { "(Ninguno)".into() } else { n.lugar(l) };
+                let actual = if l == 0 { tx("(Ninguno)", "(None)").into() } else { n.lugar(l) };
                 if combo_codigos(ui, "lugar_huevo", &mut l, &lugares, actual, ANCHO) {
                     pk.set_lugar_huevo(l);
                 }
                 ui.end_row();
-                etiqueta(ui, "Fecha:");
+                etiqueta(ui, tx("Fecha:", "Date:"));
                 ui.horizontal(|ui| {
                     let mut f = pk.fecha_huevo();
                     if fecha(ui, &mut f) {
@@ -358,7 +359,7 @@ pub fn estadisticas(ui: &mut egui::Ui, datos: &Datos, _idioma: Idioma, pk: &mut 
     let nat = pk.naturaleza() as usize % 25;
     let (sube, baja) = (nat / 5, nat % 5);
     egui::Grid::new("stats").num_columns(5).spacing([12.0, 7.0]).show(ui, |ui| {
-        for t in ["", "Base", "IVs", "EVs", "Estadísticas"] {
+        for t in ["", "Base", "IVs", "EVs", tx("Estadísticas", "Stats")] {
             ui.label(RichText::new(t).small().strong().color(TEXTO_SUAVE()));
         }
         ui.end_row();
@@ -371,7 +372,7 @@ pub fn estadisticas(ui: &mut egui::Ui, datos: &Datos, _idioma: Idioma, pk: &mut 
                 TEXTO_SUAVE()
             };
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(RichText::new(format!("{}:", NOMBRES_STATS[i])).color(color));
+                ui.label(RichText::new(format!("{}:", boundless::i18n::t(NOMBRES_STATS[i]))).color(color));
             });
             // Base con color según el valor, en tonos del tema
             let b = base[i] as f32;
@@ -409,45 +410,45 @@ pub fn estadisticas(ui: &mut egui::Ui, datos: &Datos, _idioma: Idioma, pk: &mut 
     ui.add_space(8.0);
     ui.horizontal(|ui| {
         let (t, pot) = pk.poder_oculto();
-        ui.label(RichText::new("Tipo del Poder Oculto:").color(TEXTO_SUAVE()));
+        ui.label(RichText::new(tx("Tipo del Poder Oculto:", "Hidden Power type:")).color(TEXTO_SUAVE()));
         insignia_tipo(ui, &Datos::nombre(&datos.n(_idioma).tipos, t as usize), t);
-        ui.label(RichText::new(format!("potencia {pot}")).color(TEXTO_SUAVE()));
+        ui.label(RichText::new(tf!("potencia {pot}", "power {pot}")).color(TEXTO_SUAVE()));
     })
     .response
-    .on_hover_text("Se calcula con los IVs; cambia los IVs para cambiar el tipo");
+    .on_hover_text(tx("Se calcula con los IVs; cambia los IVs para cambiar el tipo", "Calculated from the IVs; change the IVs to change the type"));
     ui.add_space(6.0);
     ui.horizontal_wrapped(|ui| {
-        if ui.button("IVs a 31").clicked() {
+        if ui.button(tx("IVs a 31", "IVs to 31")).clicked() {
             for i in 0..6 {
                 pk.set_iv(i, 31);
             }
         }
-        if ui.button("Aleatorizar IVs").clicked() {
+        if ui.button(tx("Aleatorizar IVs", "Randomize IVs")).clicked() {
             for i in 0..6 {
                 pk.set_iv(i, (boundless::aleatorio() % 32) as u8);
             }
         }
-        if ui.button("EVs a 0").clicked() {
+        if ui.button(tx("EVs a 0", "EVs to 0")).clicked() {
             for i in 0..6 {
                 pk.set_ev(i, 0);
             }
         }
-        if ui.button("EVs a 252").on_hover_text("252 en todas, sin límite de 510").clicked() {
+        if ui.button(tx("EVs a 252", "EVs to 252")).on_hover_text(tx("252 en todas, sin límite de 510", "252 in all, ignoring the 510 limit")).clicked() {
             for i in 0..6 {
                 pk.set_ev(i, 252);
             }
         }
     });
-    ui.label(RichText::new("Rojo: la naturaleza sube la estadística. Azul: la baja.").small().color(TEXTO_SUAVE()));
+    ui.label(RichText::new(tx("Rojo: la naturaleza sube la estadística. Azul: la baja.", "Red: the nature raises the stat. Blue: it lowers it.")).small().color(TEXTO_SUAVE()));
 }
 
 pub fn movimientos(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5) {
     let n = datos.n(idioma);
     let total = n.movimientos.len();
     egui::Grid::new("movs").num_columns(4).spacing([10.0, 8.0]).show(ui, |ui| {
-        ui.label(RichText::new("Movimientos actuales").small().strong().color(TEXTO_SUAVE()));
+        ui.label(RichText::new(tx("Movimientos actuales", "Current moves")).small().strong().color(TEXTO_SUAVE()));
         ui.label(RichText::new("PP").small().strong().color(TEXTO_SUAVE()));
-        ui.label(RichText::new("Más").small().strong().color(TEXTO_SUAVE()));
+        ui.label(RichText::new(tx("Más", "Ups")).small().strong().color(TEXTO_SUAVE()));
         ui.label("");
         ui.end_row();
         for i in 0..4 {
@@ -480,7 +481,7 @@ pub fn movimientos(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk
                     insignia_categoria(ui, mv.categoria);
                     let pot = if mv.potencia > 1 { mv.potencia.to_string() } else { "-".into() };
                     let pre = if mv.precision > 0 && mv.precision <= 100 { format!("{}%", mv.precision) } else { "-".into() };
-                    ui.label(RichText::new(format!("Pot. {pot} · Prec. {pre}")).small().color(TEXTO_SUAVE()));
+                    ui.label(RichText::new(tf!("Pot. {pot} · Prec. {pre}", "Pow. {pot} · Acc. {pre}")).small().color(TEXTO_SUAVE()));
                 }
             });
             ui.end_row();
@@ -488,13 +489,13 @@ pub fn movimientos(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk
     });
     ui.add_space(8.0);
     ui.horizontal(|ui| {
-        if ui.button("Rellenar PP").clicked() {
+        if ui.button(tx("Rellenar PP", "Refill PP")).clicked() {
             for i in 0..4 {
                 let m = pk.pp_maximos(datos, i);
                 pk.set_pp(i, m);
             }
         }
-        if ui.button("Más PP al máximo").clicked() {
+        if ui.button(tx("Más PP al máximo", "Max PP Ups")).clicked() {
             for i in 0..4 {
                 if pk.movimiento(i) != 0 {
                     pk.set_pp_up(i, 3);
@@ -535,7 +536,7 @@ fn pintar_marca(p: &egui::Painter, r: egui::Rect, i: usize, color: Color32) {
 
 pub fn cosmetica(ui: &mut egui::Ui, _datos: &Datos, _idioma: Idioma, pk: &mut Pk5) {
     marco(ui, |ui| {
-        titulo_seccion(ui, "Marcas");
+        titulo_seccion(ui, tx("Marcas", "Markings"));
         ui.horizontal(|ui| {
             let m = pk.marcas();
             for i in 0..6 {
@@ -550,9 +551,9 @@ pub fn cosmetica(ui: &mut egui::Ui, _datos: &Datos, _idioma: Idioma, pk: &mut Pk
     });
     ui.add_space(10.0);
     marco(ui, |ui| {
-        titulo_seccion(ui, "Estadísticas de concurso");
+        titulo_seccion(ui, tx("Estadísticas de concurso", "Contest stats"));
         egui::Grid::new("concurso").num_columns(6).spacing([14.0, 6.0]).show(ui, |ui| {
-            for t in ["Carisma", "Belleza", "Dulzura", "Ingenio", "Dureza", "Brillo"] {
+            for t in [tx("Carisma", "Cool"), tx("Belleza", "Beauty"), tx("Dulzura", "Cute"), tx("Ingenio", "Smart"), tx("Dureza", "Tough"), tx("Brillo", "Sheen")] {
                 ui.label(RichText::new(t).small().color(TEXTO_SUAVE()));
             }
             ui.end_row();
@@ -569,7 +570,7 @@ pub fn cosmetica(ui: &mut egui::Ui, _datos: &Datos, _idioma: Idioma, pk: &mut Pk
 
 pub fn eo_varios(ui: &mut egui::Ui, _datos: &Datos, _idioma: Idioma, pk: &mut Pk5) {
     rejilla(ui, "eo", |ui| {
-        etiqueta(ui, "EO:");
+        etiqueta(ui, tx("EO:", "OT:"));
         ui.horizontal(|ui| {
             let mut eo = pk.nombre_eo();
             if ui.add(egui::TextEdit::singleline(&mut eo).char_limit(7).desired_width(120.0)).changed() {
@@ -593,7 +594,7 @@ pub fn eo_varios(ui: &mut egui::Ui, _datos: &Datos, _idioma: Idioma, pk: &mut Pk
         }
         ui.end_row();
 
-        etiqueta(ui, "ID secreto:");
+        etiqueta(ui, tx("ID secreto:", "Secret ID:"));
         let mut s = pk.sid();
         if ui.add(egui::DragValue::new(&mut s).clamp_existing_to_range(false)).changed() {
             pk.set_sid(s);
@@ -607,11 +608,11 @@ pub fn eo_varios(ui: &mut egui::Ui, _datos: &Datos, _idioma: Idioma, pk: &mut Pk
         }
         ui.end_row();
 
-        etiqueta(ui, "Valor shiny:");
-        ui.label(RichText::new(format!("{} (shiny si es menor que 8)", pk.valor_shiny())).color(TEXTO_SUAVE()));
+        etiqueta(ui, tx("Valor shiny:", "Shiny value:"));
+        ui.label(RichText::new(tf!("{} (shiny si es menor que 8)", "{} (shiny if less than 8)", pk.valor_shiny())).color(TEXTO_SUAVE()));
         ui.end_row();
 
-        etiqueta(ui, "Suma de comprobación:");
+        etiqueta(ui, tx("Suma de comprobación:", "Checksum:"));
         ui.label(RichText::new(format!("{:04X}", pk.calcular_suma())).monospace().color(TEXTO_SUAVE()));
         ui.end_row();
     });
