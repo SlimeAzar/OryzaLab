@@ -953,8 +953,12 @@ impl App {
     // ------------------------------------------------------------------
     fn panel_derecho(&mut self, ui: &mut egui::Ui, ahora: f64, ancho: f32) {
         ui.horizontal(|ui| {
+            // Con el panel estrecho los botones se encogen para no pisar la lupa
+            // (la lupa ocupa unos 140 px: icono, −, porcentaje y +)
+            let esp = ui.spacing().item_spacing.x;
+            let ancho_boton = ((ancho - 140.0 - 3.0 * esp) / 3.0).clamp(44.0, 64.0);
             for (p, t) in [(PestanaDer::Caja, "Caja"), (PestanaDer::Equipo, "Equipo"), (PestanaDer::Sav, "SAV")] {
-                if ui.add(egui::Button::new(t).selected(self.derecha == p).min_size(vec2(64.0, 26.0))).clicked() {
+                if ui.add(egui::Button::new(t).selected(self.derecha == p).min_size(vec2(ancho_boton, 26.0))).clicked() {
                     self.derecha = p;
                 }
             }
@@ -1016,7 +1020,9 @@ impl App {
                 }
                 let interior = rect.shrink(marco_px);
                 ui.scope_builder(egui::UiBuilder::new().max_rect(interior), |ui| {
-                    egui::Grid::new(("caja", c)).spacing([ESP_HUECO, ESP_HUECO]).show(ui, |ui| {
+                    // min_col_width: por defecto egui no deja columnas de menos de
+                    // 40 px y con casillas pequeñas la rejilla se salía del fondo
+                    egui::Grid::new(("caja", c)).spacing([ESP_HUECO, ESP_HUECO]).min_col_width(tam).min_row_height(tam).show(ui, |ui| {
                         for h in 0..HUECOS_CAJA {
                             self.hueco(ui, Sel::Caja(c, h), tam, true, ahora);
                             if h % 6 == 5 {
@@ -1031,7 +1037,7 @@ impl App {
                 let t = (tam * 1.2).clamp(40.0, 160.0);
                 ui.horizontal(|ui| {
                     ui.add_space(((ancho_rejilla - (2.0 * t + ESP_HUECO)) / 2.0).max(0.0));
-                    egui::Grid::new("equipo").spacing([ESP_HUECO, ESP_HUECO]).show(ui, |ui| {
+                    egui::Grid::new("equipo").spacing([ESP_HUECO, ESP_HUECO]).min_col_width(t).min_row_height(t).show(ui, |ui| {
                         for i in 0..6 {
                             self.hueco(ui, Sel::Equipo(i), t, false, ahora);
                             if i % 2 == 1 {
