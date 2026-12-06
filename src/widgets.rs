@@ -253,6 +253,20 @@ pub enum Glifo {
     Cerrar,
 }
 
+/// Símbolo de información (una «i» en un círculo) que muestra `texto` al
+/// pasar el ratón por encima.
+pub fn info(ui: &mut egui::Ui, texto: &str) -> egui::Response {
+    let (r, resp) = ui.allocate_exact_size(vec2(16.0, 16.0), egui::Sense::hover());
+    let color = if resp.hovered() { ui.visuals().strong_text_color() } else { ui.visuals().text_color() };
+    let p = ui.painter();
+    p.circle_stroke(r.center(), 7.0, egui::Stroke::new(1.3, color));
+    p.text(r.center() + vec2(0.0, 0.5), egui::Align2::CENTER_CENTER, "i", egui::FontId::proportional(11.0), color);
+    resp.on_hover_ui(|ui| {
+        ui.set_max_width(340.0);
+        ui.label(texto);
+    })
+}
+
 pub fn estrella(p: &egui::Painter, c: Pos2, r: f32, color: Color32) {
     let mut pts = Vec::with_capacity(10);
     for i in 0..10 {

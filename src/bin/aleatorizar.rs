@@ -26,6 +26,31 @@ fn main() {
         }
         return;
     }
+    if a.len() == 4 && a[1] == "--volcar" {
+        // Vuelca el ARM9 y los overlays descomprimidos (para investigar)
+        let nds = Nds::abrir(std::fs::read(&a[2]).expect("ROM")).expect("ROM");
+        std::fs::create_dir_all(&a[3]).unwrap();
+        std::fs::write(format!("{}/arm9.bin", a[3]), nds.arm9().unwrap()).unwrap();
+        for k in 0..400 {
+            if let Ok(o) = nds.overlay(k) {
+                std::fs::write(format!("{}/ov{k}.bin", a[3]), o).unwrap();
+            }
+        }
+        return;
+    }
+    if a.len() == 6 && a[1] == "--anim" {
+        // Prueba: el archivo de animación (72 bytes) del movimiento a[4] pasa a
+        // apuntar al archivo B2MA a[5]. aleatorizar --anim <rom> <salida> <mov> <destino>
+        let mut nds = Nds::abrir(std::fs::read(&a[2]).expect("ROM")).expect("ROM");
+        let mut an = boundless::rom::Narc::leer(nds.archivo("a/0/6/5").unwrap()).unwrap();
+        let (m, d): (usize, u16) = (a[4].parse().unwrap(), a[5].parse().unwrap());
+        let f = &mut an.archivos[m];
+        assert!(f.len() == 72 && f[0x3D] == 1, "el movimiento no tiene un archivo de 72 bytes");
+        f[0x3E..0x40].copy_from_slice(&d.to_le_bytes());
+        nds.reemplazar("a/0/6/5", &an.escribir()).unwrap();
+        std::fs::write(&a[3], &nds.datos).unwrap();
+        return;
+    }
     if a.len() < 3 {
         eprintln!("uso: aleatorizar <rom.nds> <salida.nds> [semilla]");
         std::process::exit(2);
@@ -51,6 +76,8 @@ fn main() {
     op.objetos_suelo = boundless::random::Modo3::Aleatorio;
     op.objetos_salvajes = true;
     op.obj_megapiedras = true;
+    op.obj_mts = true;
+    op.movs_nuevos_activo = std::env::var("MOVS_NUEVOS").is_ok();
     op.iniciales = boundless::random::ModoIniciales::DosEvoluciones;
     op.estaticos = boundless::random::ModoEstaticos::Similar;
     op.intercambios = boundless::random::ModoIntercambios::Ambos;

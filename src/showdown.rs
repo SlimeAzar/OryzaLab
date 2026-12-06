@@ -85,7 +85,7 @@ fn buscar(texto: &str, listas: &[&[String]]) -> Option<usize> {
 
 /// Crea un Pokémon a partir de un set de Showdown. Devuelve el Pokémon y los
 /// avisos de lo que no se ha reconocido.
-pub fn importar(datos: &Datos, idioma: Idioma, ent: &Entrenador, plantilla: Option<&Pk5>, texto: &str) -> Result<(Pk5, Vec<String>), String> {
+pub fn importar(datos: &Datos, idioma: Idioma, ent: &Entrenador, plantilla: Option<&Pk5>, texto: &str, nuevos: &[u16]) -> Result<(Pk5, Vec<String>), String> {
     let sd = &datos.sd;
     let (en, es) = (&datos.en, &datos.es);
     let mut lineas = texto.lines().map(str::trim).filter(|l| !l.is_empty());
@@ -175,7 +175,10 @@ pub fn importar(datos: &Datos, idioma: Idioma, ent: &Entrenador, plantilla: Opti
             // "Hidden Power [Fire]" -> Hidden Power
             let v = v.split(" [").next().unwrap_or(v);
             if n_mov < 4 {
-                match buscar(v, &[&sd.movimientos, &en.movimientos, &es.movimientos]) {
+                // Los movimientos experimentales solo si la ROM de la partida los tiene
+                let encontrado = buscar(v, &[&sd.movimientos, &en.movimientos, &es.movimientos])
+                    .filter(|&i| !boundless::movs_nuevos::es_nuevo(i as u16) || nuevos.contains(&(i as u16)));
+                match encontrado {
                     Some(i) => {
                         p.set_movimiento(n_mov, i as u16);
                         let pp = p.pp_maximos(datos, n_mov);

@@ -6,6 +6,7 @@ pub mod pk5;
 pub mod sav;
 pub mod rom;
 pub mod random;
+pub mod movs_nuevos;
 
 use datos::{Datos, Idioma};
 use pk5::Pk5;

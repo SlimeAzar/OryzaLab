@@ -3,6 +3,7 @@
 use boundless::{i18n::tx, tf};
 use crate::widgets::*;
 use boundless::datos::{nombre_juego, Datos, Idioma, ENCUENTROS, IDIOMAS, JUEGOS};
+use boundless::movs_nuevos::es_nuevo;
 use boundless::pk5::{Pk5, ORDEN_VISUAL};
 use eframe::egui::{self, Color32, RichText};
 
@@ -442,7 +443,9 @@ pub fn estadisticas(ui: &mut egui::Ui, datos: &Datos, _idioma: Idioma, pk: &mut 
     ui.label(RichText::new(tx("Rojo: la naturaleza sube la estadística. Azul: la baja.", "Red: the nature raises the stat. Blue: it lowers it.")).small().color(TEXTO_SUAVE()));
 }
 
-pub fn movimientos(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5) {
+/// `nuevos`: movimientos experimentales que tiene la ROM de esta partida
+/// (los demás no se ofrecen, porque en una ROM normal no existen).
+pub fn movimientos(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk5, nuevos: &[u16]) {
     let n = datos.n(idioma);
     let total = n.movimientos.len();
     egui::Grid::new("movs").num_columns(4).spacing([10.0, 8.0]).show(ui, |ui| {
@@ -453,7 +456,7 @@ pub fn movimientos(ui: &mut egui::Ui, datos: &Datos, idioma: Idioma, pk: &mut Pk
         ui.end_row();
         for i in 0..4 {
             let mut m = pk.movimiento(i);
-            if combo_busqueda(ui, ("mov", i), &mut m, &n.movimientos, ANCHO, &|k| k < total) {
+            if combo_busqueda(ui, ("mov", i), &mut m, &n.movimientos, ANCHO, &|k| k < total && (!es_nuevo(k as u16) || nuevos.contains(&(k as u16)))) {
                 pk.set_movimiento(i, m);
                 let pp = pk.pp_maximos(datos, i);
                 pk.set_pp(i, pp);

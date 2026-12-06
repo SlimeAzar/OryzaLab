@@ -2,3 +2,12 @@
 *.sav
 *.bak
 *.nds
+*.dsv
+*.ml1
+*.ml2
+*.mc*
+*.srl
+*.dsi
+*.xdelta
+*.ips
+*.bps

@@ -9,6 +9,7 @@ use crate::editor;
 use crate::mochila::{self, EstadoMochila};
 use crate::widgets::*;
 use boundless::datos::{Datos, Idioma};
+use boundless::movs_nuevos;
 use boundless::pk5::{Pk5, ORDEN_VISUAL};
 use boundless::sav::{Hueco, Ranura, Sav, HUECOS_CAJA, N_CAJAS};
 use eframe::egui::{self, vec2, Color32, CornerRadius, RichText, Sense, Stroke, Vec2};
@@ -206,6 +207,9 @@ pub struct App {
     ultimo_cambio: f64,
     /// Página del randomizer
     random: crate::aleatorio::EstadoRandom,
+    /// Opción para elegir los movimientos experimentales en el editor
+    /// (desactivada por defecto: en una ROM normal no existen)
+    movs_nuevos_activo: bool,
 }
 
 impl App {
@@ -250,6 +254,7 @@ impl App {
             pendiente: None,
             ultimo_cambio: 0.0,
             random: Default::default(),
+            movs_nuevos_activo: false,
         };
         if let Some(r) = ruta {
             app.abrir_ruta(PathBuf::from(r), 0.0);
@@ -299,6 +304,16 @@ impl App {
                 self.ver_avisos = n > 0;
             }
             Err(e) => self.avisar(tf!("No se ha podido abrir: {e}", "Could not open: {e}"), true, ahora),
+        }
+    }
+
+    /// Movimientos experimentales que se pueden elegir: los 30 si la opción
+    /// está activada; si no, ninguno.
+    fn movs_ofrecidos(&self) -> Vec<u16> {
+        if self.movs_nuevos_activo {
+            movs_nuevos::GRUPO_A.iter().map(|m| m.id).collect()
+        } else {
+            Vec::new()
         }
     }
 
@@ -545,7 +560,7 @@ impl App {
         };
         let Some(sav) = self.sav.as_ref() else { return };
         let plantilla = sav.equipo.first().and_then(|h| h.pk.clone());
-        match crate::showdown::importar(self.datos, self.idioma, &sav.entrenador, plantilla.as_ref(), &texto) {
+        match crate::showdown::importar(self.datos, self.idioma, &sav.entrenador, plantilla.as_ref(), &texto, &self.movs_ofrecidos()) {
             Ok((p, avisos)) => {
                 let n = Datos::nombre(&self.datos.n(self.idioma).especies, p.especie() as usize);
                 self.editor = Some(p);
@@ -720,6 +735,17 @@ impl App {
                                 guardar_config(self.claro, self.idioma, self.zoom, self.motor_gpu);
                                 ui.close();
                             }
+                        });
+                        ui.horizontal(|ui| {
+                            ui.checkbox(&mut self.movs_nuevos_activo, tx("Movimientos nuevos (experimental)", "New moves (experimental)"));
+                            info(ui, tx(
+                                "Permite poner a tus Pokémon los 30 movimientos que añade el randomizer con «Añadir más movimientos (experimental)», como Pikaturbo.
+
+Solo existen en ROMs aleatorizadas con esa opción: en una ROM normal de Boundless Black 2 el juego se puede colgar al usarlos. Actívala solo si juegas con una de esas ROMs.",
+                                "Lets you give your Pokémon the 30 moves the randomizer adds with \"Add more moves (experimental)\", such as Zippy Zap.
+
+They only exist in ROMs randomized with that option: in a normal Boundless Black 2 ROM the game may freeze when using them. Turn it on only if you play with one of those ROMs.",
+                            ));
                         });
                         if ui.button(tx("Buscar actualizaciones", "Check for updates")).clicked() {
                             ui.close();
@@ -1255,13 +1281,14 @@ impl App {
         let mut pk = orig.clone();
         let datos = self.datos;
         let idioma = self.idioma;
+        let movs_nuevos_ok = self.movs_ofrecidos();
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
             ui.add_space(4.0);
             match self.pestana {
                 Pestana::Inicio => editor::inicio(ui, datos, idioma, &mut pk),
                 Pestana::Encuentro => editor::encuentro(ui, datos, idioma, &mut pk),
                 Pestana::Estadisticas => editor::estadisticas(ui, datos, idioma, &mut pk),
-                Pestana::Movimientos => editor::movimientos(ui, datos, idioma, &mut pk),
+                Pestana::Movimientos => editor::movimientos(ui, datos, idioma, &mut pk, &movs_nuevos_ok),
                 Pestana::Cosmetica => editor::cosmetica(ui, datos, idioma, &mut pk),
                 Pestana::EoVarios => editor::eo_varios(ui, datos, idioma, &mut pk),
             }
@@ -1500,6 +1527,7 @@ impl App {
                 tx("Abre (o arrastra) una ROM de Pokémon Negro 2 o Boundless Black 2, en español o en inglés. Los datos se leen del propio juego.", "Open (or drag in) a Pokémon Black 2 or Boundless Black 2 ROM, in Spanish or English. Data is read from the game itself."),
                 tx("Elige las opciones por pestañas (Pokémon, Iniciales y estáticos, Movimientos, MT/MO y tutores, Entrenadores, Salvajes, Objetos y Dificultad) y pulsa Aleatorizar y guardar.", "Pick options in the tabs (Pokémon, Starters & statics, Moves, TMs/HMs & tutors, Trainers, Wild Pokémon, Items and Difficulty) and press Randomize and save."),
                 tx("Dificultad Normal o Difícil (preajustadas) o Personalizada: suma de estadísticas base y potencia máxima de los ataques en cada tramo de medallas.", "Normal or Hard difficulty (presets) or Custom: base stat total and max move power for each badge stage."),
+                tx("«Añadir más movimientos (experimental)», en la pestaña Movimientos, mete en Boundless movimientos de generaciones posteriores; puede dar errores en el juego.", "\"Add more moves (experimental)\", in the Moves tab, adds moves from later generations to Boundless; it may cause errors in the game."),
                 tx("Si desmarcas «Ocultos» en los iniciales, verás antes qué tres Pokémon te tocarán con esa semilla.", "If you untick \"Hidden\" for the starters, you'll see beforehand which three Pokémon you'll get with that seed."),
                 tx("Se crea una ROM nueva y un .txt con los cambios; la ROM original nunca se modifica. Usa una partida nueva.", "A new ROM and a .txt with the changes are created; the original ROM is never modified. Start a new game."),
             ]);

@@ -5,15 +5,14 @@
 <h1 align="center">OryzaLab</h1>
 
 <p align="center">
-  Editor de partidas para <b>Pokémon Boundless Black 2</b>.
+  Editor de partidas para <b>Boundless Black 2</b>.
 </p>
 
 OryzaLab lleva el nombre de **Oryza**, la científica de *Pokémon Blanco y Negro*
 que investiga los sueños en Ciudad Gres.
 
-Es un editor de escritorio (Rust + egui) para los `.sav` de **Pokémon Boundless
-Black 2**, un hack de Pokémon Negro 2 USA (código `IMWE`), con una interfaz
-moderna en tema oscuro o claro. Está pensado para hacer pruebas: **no comprueba la legalidad de nada**.
+Es un editor de escritorio (Rust + egui) para los `.sav` de **Boundless Black 2**,
+con una interfaz moderna en tema oscuro o claro. Está pensado para hacer pruebas: **no comprueba la legalidad de nada**.
 
 ## Descargar e instalar
 
@@ -53,15 +52,27 @@ español o en inglés: los datos se leen del propio juego. Se guarda una ROM nue
   aleatorio, IV y objeto aleatorios.
 - **Movimientos**: movimientos aleatorios con probabilidad configurable de que
   sean de su tipo (STAB), sin movimientos de daño fijo ni KO directo, un mínimo
-  configurable de ataques que hacen daño entre los 4 que conoce cada Pokémon, y
+  configurable de ataques que hacen daño y de ataques de su tipo entre los 4 que
+  conoce cada Pokémon, una pequeña preferencia por su categoría (física o
+  especial, según su Ataque y Ataque Especial), y
   potencia, precisión, PP y tipo aleatorios.
+- **Añadir más movimientos (experimental, solo Boundless)**: rellena huecos
+  vacíos con 30 movimientos de generaciones posteriores (Mirada Heladora, Orbes
+  Espectro, Pikaturbo, Lanza Glacial...), con nombre y descripción en el idioma
+  de la ROM. Se eligen en una lista con
+  buscador y entran en el reparto de movimientos por nivel, MT y tutores. Cada
+  uno usa la animación de un movimiento parecido (Pikaturbo, la de Chispa).
+  Puede dar errores en el juego. En el editor de partidas solo se pueden elegir
+  si se activa *Opciones › Movimientos nuevos (experimental)*.
 - **MT/MO y tutores**: movimientos aleatorios en las MT y en los tutores
   (manteniendo los de campo, con un porcentaje mínimo de ataques de daño y sin
   movimientos que rompen el juego) y compatibilidad sin cambios, aleatoria
   prefiriendo su tipo, totalmente aleatoria o total; también todas las MO para
   todos.
-- **Entrenadores**: Pokémon aleatorios sin legendarios, 6 Pokémon para líderes,
-  rival, Alto Mando y campeón, objetos competitivos opcionales que convienen a
+- **Entrenadores**: Pokémon aleatorios sin legendarios, número de Pokémon de
+  cada combate importante (rival, líderes, Alto Mando y campeón; por defecto 1 en
+  el primer combate con el rival, 4 hasta el 1.er gimnasio, 5 hasta el 2.º y
+  luego 6, o 5 y 6 en difícil), objetos competitivos opcionales que convienen a
   cada Pokémon (baya contra su debilidad x4, Cinta o Gafas Elección según ataque
   físico o especial, Vidasfera, Banda Focus, Chaleco Asalto...) y, en Boundless,
   quien megaevoluciona recibe otro Pokémon que también megaevolucione.
@@ -69,8 +80,9 @@ español o en inglés: los datos se leen del propio juego. Se guarda una ROM nue
   legendarios en las rutas.
 - **Objetos**: objetos del suelo (visibles y ocultos) mezclados o aleatorios,
   sin objetos inútiles, MT mezcladas entre ellas y objetos aleatorios en los
-  Pokémon salvajes. En Boundless también pueden salir megapiedras en el suelo,
-  con la probabilidad que elijas. Los objetos clave no cambian.
+  Pokémon salvajes. Con objetos aleatorios también pueden salir MT y, en
+  Boundless, megapiedras, cada una con la probabilidad que elijas y sin
+  repetirse. Los objetos clave no cambian.
 - **Dificultad**: *Normal*, *Difícil* o *Personalizada*. Según las medallas
   limita la suma de estadísticas base (mínima y máxima) por tramo, desde qué
   tramo solo salen evoluciones finales y la potencia máxima de los ataques que se

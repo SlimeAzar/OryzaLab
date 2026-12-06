@@ -5,7 +5,7 @@
 use crate::widgets::*;
 use boundless::datos::Datos;
 use boundless::random::{
-    aleatorizar, leer_info, Dificultad, Escalado, InfoRom, Juego, Modo3, ModoEstaticos, ModoIniciales, ModoIntercambios, ModoMovs, ModoMt, ModoSalvajes, Opciones, POTENCIA_LIBRE, TRAMOS,
+    aleatorizar, leer_info, tam_combates, Dificultad, COMBATES, Escalado, InfoRom, Juego, Modo3, ModoEstaticos, ModoIniciales, ModoIntercambios, ModoMovs, ModoMt, ModoSalvajes, Opciones, POTENCIA_LIBRE, TRAMOS,
 };
 use boundless::rom::Nds;
 use boundless::{i18n::tx, tf};
@@ -38,6 +38,8 @@ pub struct EstadoRandom {
     /// Los iniciales que tocarán no se enseñan hasta jugar
     iniciales_ocultos: bool,
     nacional: Vec<u16>,
+    /// Texto del buscador de movimientos nuevos
+    buscar_movs: String,
 }
 
 fn semilla_nueva() -> String {
@@ -67,6 +69,7 @@ impl Default for EstadoRandom {
             mensaje: None,
             iniciales_ocultos: true,
             nacional: Vec::new(),
+            buscar_movs: String::new(),
         }
     }
 }
@@ -266,7 +269,10 @@ impl EstadoRandom {
                         let semilla = semilla_num(&self.semilla);
                         iniciales(ui, op, info, &mut self.iniciales_ocultos, semilla, datos, iconos)
                     }
-                    Sub::Movimientos => movimientos(ui, op),
+                    Sub::Movimientos => {
+                        movimientos(ui, op);
+                        movs_nuevos(ui, op, info.map(|i| i.juego), &mut self.buscar_movs);
+                    }
                     Sub::Mt => mt_tutores(ui, op),
                     Sub::Entrenadores => entrenadores(ui, op, info.map(|i| i.juego)),
                     Sub::Salvajes => salvajes(ui, op),
@@ -551,13 +557,22 @@ fn movimientos(ui: &mut egui::Ui, op: &mut Opciones) {
                 ui.radio_value(&mut op.aprendizaje, ModoMovs::Aleatorio, tx("Totalmente aleatorios", "Fully random"));
                 ui.add_enabled_ui(op.aprendizaje == ModoMovs::MismoTipo, |ui| {
                     deslizador_u8(ui, tx("Probabilidad de que sean de su tipo (STAB)", "Chance of being its own type (STAB)"), &mut op.prob_stab, 0..=100, " %");
-                    nota(ui, tx("Con un 60 %, más o menos 6 de cada 10 movimientos aleatorios serán de uno de los tipos del Pokémon.", "At 60%, about 6 in 10 random moves will match one of the Pokémon's types."));
+                    nota(ui, tx("Es la probabilidad de elegir a propósito un movimiento de su tipo; el resto se elige entre todos, así que también pueden salir de su tipo por azar. Con un 15 %, más o menos 1 de cada 4 será de su tipo.", "The chance of picking a move of its own type on purpose; the rest are picked from all moves, so some will match by chance too. At 15%, about 1 in 4 will match its type."));
                 });
                 ui.add_space(4.0);
                 ui.checkbox(&mut op.sin_movs_rotos, tx("Sin movimientos de daño fijo ni de KO directo (Bomba Sónica, Furia Dragón, Guillotina...)", "No fixed-damage or OHKO moves (Sonic Boom, Dragon Rage, Guillotine...)"));
             });
             bloque(ui, tx("Ataques que hacen daño", "Damaging moves"), |ui| {
                 deslizador_u8(ui, tx("Mínimo entre los 4 que conoce", "Minimum among the 4 it knows"), &mut op.movs_dano_min, 0..=4, "");
+                deslizador_u8(ui, tx("Mínimo de su tipo (STAB) entre los 4", "Minimum of its own type (STAB) among the 4"), &mut op.movs_stab_min, 0..=4, "");
+                deslizador_u8(ui, tx("Preferir su categoría (física o especial)", "Prefer its category (physical or special)"), &mut op.prob_categoria, 0..=100, " %");
+                nota(
+                    ui,
+                    tx(
+                        "Categoría: si su Ataque es mayor que su Ataque Especial, sus ataques de daño tienden un poco más a ser físicos (y al revés). Con un 15 %, de cada 100 ataques de la otra categoría, unos 15 se cambian por uno de la suya. También vale para la compatibilidad aleatoria de MT y tutores.",
+                        "Category: if its Attack is higher than its Sp. Atk, its damaging moves lean a bit more towards physical (and vice versa). At 15%, about 15 in 100 moves of the other category are swapped for one of its own. Also applies to random TM and tutor compatibility.",
+                    ),
+                );
                 nota(
                     ui,
                     tx(
@@ -580,6 +595,89 @@ fn movimientos(ui: &mut egui::Ui, op: &mut Opciones) {
             });
         },
     );
+}
+
+/// Para buscar sin importar mayúsculas ni tildes.
+fn normalizar(s: &str) -> String {
+    s.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'ä' => 'a',
+            'é' | 'è' | 'ë' => 'e',
+            'í' | 'ì' | 'ï' => 'i',
+            'ó' | 'ò' | 'ö' => 'o',
+            'ú' | 'ù' | 'ü' => 'u',
+            c => c,
+        })
+        .filter(|c| !c.is_whitespace() && *c != '\'')
+        .collect()
+}
+
+fn movs_nuevos(ui: &mut egui::Ui, op: &mut Opciones, juego: Option<Juego>, buscar: &mut String) {
+    use boundless::movs_nuevos::GRUPO_A;
+    bloque(ui, tx("Añadir más movimientos (experimental)", "Add more moves (experimental)"), |ui| {
+        ui.add(
+            egui::Label::new(
+                RichText::new(tx(
+                    "Función experimental: puede dar errores en el juego (animaciones raras, textos o efectos que no funcionan bien). Guarda la partida a menudo.",
+                    "Experimental feature: it may cause errors in the game (odd animations, texts or effects that don't work properly). Save often.",
+                ))
+                .color(AVISO()),
+            )
+            .wrap(),
+        );
+        nota(
+            ui,
+            tx(
+                "Rellena huecos vacíos de Boundless con movimientos de generaciones posteriores (Mirada Heladora, Orbes Espectro, Pikaturbo...). Cada uno copia los datos de un movimiento parecido, con su nombre y descripción en el idioma de la ROM. Usan la animación de un movimiento parecido (Pikaturbo, la de Chispa). Solo en Boundless.",
+                "Fills empty Boundless slots with moves from later generations (Freezing Glare, Astral Barrage, Zippy Zap...). Each copies the data of a similar move, with its name and description in the ROM's language. They use the animation of a similar move (Zippy Zap uses Spark's). Boundless only.",
+            ),
+        );
+        let disponible = juego != Some(Juego::Negro2);
+        ui.add_enabled_ui(disponible, |ui| {
+            ui.checkbox(&mut op.movs_nuevos_activo, tx("Añadir los movimientos marcados", "Add the ticked moves"));
+        });
+        if op.movs_nuevos_activo && op.aprendizaje == ModoMovs::SinCambios && !op.mt_movs && !op.tutor_movs {
+            nota(ui, tx("Para que algún Pokémon los aprenda, activa los movimientos aleatorios por nivel, en las MT o en los tutores.", "For any Pokémon to learn them, turn on random level-up, TM or tutor moves."));
+        }
+        ui.add_enabled_ui(disponible && op.movs_nuevos_activo, |ui| {
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.add(egui::TextEdit::singleline(buscar).hint_text(tx("Buscar movimiento", "Search move")).desired_width(220.0));
+                if ui.button(tx("Todos", "All")).clicked() {
+                    op.movs_nuevos = GRUPO_A.iter().map(|m| m.id).collect();
+                }
+                if ui.button(tx("Ninguno", "None")).clicked() {
+                    op.movs_nuevos.clear();
+                }
+                ui.label(RichText::new(tf!("{} de {}", "{} of {}", op.movs_nuevos.len(), GRUPO_A.len())).color(TEXTO_SUAVE()));
+            });
+            ui.add_space(4.0);
+            let q = normalizar(buscar);
+            let lista: Vec<_> = GRUPO_A.iter().filter(|m| q.is_empty() || normalizar(m.es).contains(&q) || normalizar(m.en).contains(&q)).collect();
+            if lista.is_empty() {
+                nota(ui, tx("Ningún movimiento coincide.", "No move matches."));
+            }
+            let cols = ((ui.available_width() / 210.0).floor() as usize).clamp(1, 4);
+            egui::Grid::new("movs_nuevos").num_columns(cols).spacing(vec2(12.0, 4.0)).show(ui, |ui| {
+                for (k, m) in lista.iter().enumerate() {
+                    let mut marcado = op.movs_nuevos.contains(&m.id);
+                    let nombre = tx(m.es, m.en);
+                    let r = ui.checkbox(&mut marcado, nombre).on_hover_text(tx(m.desc_es, m.desc_en).replace('\n', " "));
+                    if r.changed() {
+                        if marcado {
+                            op.movs_nuevos.push(m.id);
+                        } else {
+                            op.movs_nuevos.retain(|&x| x != m.id);
+                        }
+                    }
+                    if (k + 1) % cols == 0 {
+                        ui.end_row();
+                    }
+                }
+            });
+        });
+    });
 }
 
 fn compat(ui: &mut egui::Ui, v: &mut ModoMt, sanidad: &mut bool, evos: &mut bool, id: &str) {
@@ -655,7 +753,25 @@ fn entrenadores(ui: &mut egui::Ui, op: &mut Opciones, juego: Option<Juego>) {
         |ui, op| {
             bloque(ui, tx("Combates importantes", "Important battles"), |ui| {
                 nota(ui, tx("Líderes de gimnasio, rival, Alto Mando y campeón.", "Gym leaders, rival, Elite Four and champion."));
-                ui.checkbox(&mut op.entr_seis_importantes, tx("Siempre con 6 Pokémon", "Always 6 Pokémon"));
+                ui.checkbox(&mut op.entr_tam_importantes, tx("Elegir cuántos Pokémon lleva cada uno", "Choose how many Pokémon each one has"));
+                ui.add_enabled_ui(op.entr_tam_importantes, |ui| {
+                    let editable = op.dificultad == Dificultad::Personalizada;
+                    if !editable {
+                        nota(ui, tx("Los pone la dificultad elegida (pestaña «Dificultad»); con «Personalizada» se pueden cambiar.", "Set by the chosen difficulty (\"Difficulty\" tab); with \"Custom\" they can be changed."));
+                    }
+                    egui::CollapsingHeader::new(tx("Pokémon por combate", "Pokémon per battle")).id_salt("tam_combates").show(ui, |ui| {
+                        ui.add_enabled_ui(editable, |ui| {
+                            egui::Grid::new("grid_tam_combates").striped(true).spacing(vec2(14.0, 3.0)).show(ui, |ui| {
+                                for (k, c) in COMBATES.iter().enumerate() {
+                                    ui.label(tx(c.es, c.en));
+                                    ui.add(egui::DragValue::new(&mut op.entr_tam[k]).range(1..=6).speed(0.05));
+                                    ui.end_row();
+                                }
+                            });
+                        });
+                    });
+                    nota(ui, tx("Si el combate tiene más Pokémon, se quitan los primeros (el más fuerte se queda); si tiene menos, se añaden de su nivel.", "If the battle has more Pokémon, the first ones are removed (the strongest stays); if fewer, some of its level are added."));
+                });
                 ui.checkbox(&mut op.entr_objetos, tx("Objetos competitivos que les convengan", "Competitive held items that suit them"));
                 nota(
                     ui,
@@ -723,6 +839,19 @@ fn objetos(ui: &mut egui::Ui, op: &mut Opciones, juego: Option<Juego>) {
                         "With \"Random\", each field item has that chance of being a megastone (at 3%, about 15 of the 527 items that change) and the original megastones stay where they were; with \"Shuffle\", megastones join the shuffle. Boundless only (Black 2 has no megastones).",
                     ),
                 );
+                ui.add_enabled_ui(op.objetos_suelo == Modo3::Aleatorio, |ui| {
+                    ui.checkbox(&mut op.obj_mts, tx("También pueden salir MT", "TMs can appear too"));
+                    ui.add_enabled_ui(op.obj_mts, |ui| {
+                        deslizador_u8(ui, tx("Probabilidad de MT", "TM chance"), &mut op.obj_mt_pct, 1..=100, " %");
+                    });
+                });
+                nota(
+                    ui,
+                    tx(
+                        "Solo con «Aleatorio». Las MT y megapiedras nuevas nunca se repiten: no sale ninguna que ya esté en el suelo ni dos veces la misma. Si se acaban, el resto son objetos normales.",
+                        "\"Random\" only. New TMs and megastones never repeat: none that is already on the ground and never the same one twice. If they run out, the rest are normal items.",
+                    ),
+                );
                 nota(ui, tx("El Orbe Pase y los objetos clave no cambian.", "The Pass Orb and key items don't change."));
             });
         },
@@ -750,8 +879,14 @@ const NIVEL_DIFICIL: i32 = 10;
 /// Con «Normal» y «Difícil» los valores del escalado son los del preajuste.
 fn aplicar_dificultad(op: &mut Opciones) {
     match op.dificultad {
-        Dificultad::Normal => op.escalado.tomar_valores(&Escalado::default()),
-        Dificultad::Dificil => op.escalado.tomar_valores(&Escalado::dificil()),
+        Dificultad::Normal => {
+            op.escalado.tomar_valores(&Escalado::default());
+            op.entr_tam = tam_combates(Dificultad::Normal);
+        }
+        Dificultad::Dificil => {
+            op.escalado.tomar_valores(&Escalado::dificil());
+            op.entr_tam = tam_combates(Dificultad::Dificil);
+        }
         Dificultad::Personalizada => {}
     }
 }
@@ -776,12 +911,12 @@ fn dificultad(ui: &mut egui::Ui, op: &mut Opciones, ases: Option<[u8; 8]>) {
             ui,
             match op.dificultad {
                 Dificultad::Normal => tx(
-                    "Normal: ataques de hasta 60 de potencia hasta la 2.ª medalla, que luego suben poco a poco; solo evoluciones finales desde la 5.ª medalla.",
-                    "Normal: moves up to 60 power until the 2nd badge, then rising bit by bit; fully evolved only from the 5th badge.",
+                    "Normal: ataques de hasta 60 de potencia hasta la 2.ª medalla, que luego suben poco a poco; solo evoluciones finales desde la 5.ª medalla. Combates importantes con 4 Pokémon hasta el 1.er gimnasio, 5 hasta el 2.º y luego 6 (el 1.er combate con el rival, con 1).",
+                    "Normal: moves up to 60 power until the 2nd badge, then rising bit by bit; fully evolved only from the 5th badge. Important battles with 4 Pokémon up to the 1st gym, 5 up to the 2nd and 6 after that (the 1st rival battle with 1).",
                 ),
                 Dificultad::Dificil => tx(
-                    "Difícil: Pokémon más fuertes desde antes, solo evoluciones finales desde la 4.ª medalla, ataques algo más potentes al principio y entrenadores un 10 % más altos de nivel.",
-                    "Hard: stronger Pokémon earlier, fully evolved only from the 4th badge, slightly stronger moves early on and trainers 10% higher level.",
+                    "Difícil: Pokémon más fuertes desde antes, solo evoluciones finales desde la 4.ª medalla, ataques algo más potentes al principio, entrenadores un 10 % más altos de nivel y combates importantes con 5 Pokémon hasta el 1.er gimnasio y 6 desde ahí (el 1.er combate con el rival, con 1).",
+                    "Hard: stronger Pokémon earlier, fully evolved only from the 4th badge, slightly stronger moves early on, trainers 10% higher level and important battles with 5 Pokémon up to the 1st gym and 6 from then on (the 1st rival battle with 1).",
                 ),
                 Dificultad::Personalizada => tx("Personalizada: todos los valores de abajo se pueden cambiar.", "Custom: every value below can be changed."),
             },

@@ -256,7 +256,7 @@ impl Datos {
         let mut nombres = b.nombres;
         let en = nombres.remove("en").expect("faltan nombres en inglés");
         let es = nombres.remove("es").unwrap_or_else(|| en.clone());
-        Datos {
+        let mut d = Datos {
             es,
             en,
             personal: b.personal,
@@ -272,6 +272,31 @@ impl Datos {
             formas_icono: b.formas_icono.iter().map(|f| ((f[0], f[1] as u8), f[2] as usize)).collect(),
             sd: b.showdown.unwrap_or_default(),
             nacional: b.nacional,
+        };
+        d.anadir_movs_nuevos();
+        d
+    }
+
+    /// Los movimientos que el randomizer puede añadir a Boundless ocupan
+    /// huecos vacíos («-----»): se ponen sus nombres y datos para poder
+    /// elegirlos en el editor. Solo funcionan en una ROM aleatorizada con la
+    /// opción de movimientos nuevos, así que el editor solo los ofrece si se
+    /// activa su opción.
+    fn anadir_movs_nuevos(&mut self) {
+        let vacio = |s: Option<&String>| s.map(|s| s.is_empty() || s.starts_with('-')).unwrap_or(false);
+        for m in crate::movs_nuevos::GRUPO_A {
+            let i = m.id as usize;
+            if !vacio(self.en.movimientos.get(i)) {
+                continue;
+            }
+            if vacio(self.es.movimientos.get(i)) {
+                self.es.movimientos[i] = m.es.to_string();
+            }
+            self.en.movimientos[i] = m.en.to_string();
+            if let (Some(b), true) = (self.movs.get(crate::movs_nuevos::base(m) as usize).copied(), i < self.movs.len()) {
+                let r = crate::movs_nuevos::resumen(m, [b.tipo, b.categoria, b.potencia, b.precision, b.pp]);
+                self.movs[i] = Movimiento { tipo: r[0], categoria: r[1], potencia: r[2], precision: r[3], pp: r[4] };
+            }
         }
     }
 
@@ -379,5 +404,19 @@ impl Datos {
 
     pub fn bolsillo_de(&self, objeto: u16) -> u8 {
         self.bolsillo.get(objeto as usize).copied().unwrap_or(0)
+    }
+}
+
+#[cfg(test)]
+mod pruebas_movs_nuevos {
+    use super::*;
+
+    #[test]
+    fn pikaturbo_en_el_editor() {
+        let d = Datos::cargar();
+        assert_eq!(d.es.movimientos[729], "Pikaturbo");
+        assert_eq!(d.en.movimientos[729], "Zippy Zap");
+        let m = d.movimiento(729).unwrap();
+        assert_eq!((m.tipo, m.potencia, m.pp), (12, 50, 15));
     }
 }

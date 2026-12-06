@@ -105,6 +105,18 @@ fn main() {
             println!("Después: {} aviso(s)", s2.avisos.len());
             exit(if s2.avisos.is_empty() { 0 } else { 3 });
         }
+        Some("--mov") if a.len() == 7 => {
+            // Pruebas: volcar_sav --mov <entrada> <salida> <n.º en el equipo> <hueco 0-3> <movimiento>
+            let mut s = abrir(&a[2]);
+            let (e, h, m): (usize, usize, u16) = (a[4].parse().unwrap(), a[5].parse().unwrap(), a[6].parse().unwrap());
+            let p = s.equipo[e].pk.as_mut().expect("hueco vacío");
+            p.set_movimiento(h, m);
+            let pp = p.pp_maximos(&d, h);
+            p.set_pp(h, pp);
+            let (out, _) = s.exportar().unwrap_or_else(|e| { eprintln!("{e}"); exit(4) });
+            std::fs::write(&a[3], &out).expect("no se puede escribir");
+            volcar(&d, &abrir(&a[3]));
+        }
         Some("--prueba") if a.len() == 4 => {
             let mut s = abrir(&a[2]);
             let ent = s.entrenador.clone();
