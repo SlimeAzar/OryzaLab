@@ -261,7 +261,7 @@ impl EstadoRandom {
                     Sub::Movimientos => movimientos(ui, op),
                     Sub::Entrenadores => entrenadores(ui, op, juego),
                     Sub::Salvajes => salvajes(ui, op),
-                    Sub::Escalado => escalado(ui, &mut op.escalado, ases),
+                    Sub::Escalado => escalado(ui, op, ases),
                 }
             });
         });
@@ -410,7 +410,35 @@ fn nombre_tramo(t: usize) -> String {
     }
 }
 
-fn escalado(ui: &mut egui::Ui, esc: &mut Escalado, ases: Option<[u8; 8]>) {
+/// Nivel extra de los entrenadores en el modo difícil
+const NIVEL_DIFICIL: i32 = 10;
+
+fn escalado(ui: &mut egui::Ui, op: &mut Opciones, ases: Option<[u8; 8]>) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(tx("Dificultad", "Difficulty")).strong());
+        let normal = op.escalado == Escalado::default() && op.entr_nivel_pct == 0;
+        let dificil = op.escalado == Escalado::dificil() && op.entr_nivel_pct == NIVEL_DIFICIL;
+        if ui.selectable_label(normal, tx("Normal", "Normal")).clicked() {
+            op.escalado = Escalado::default();
+            op.entr_nivel_pct = 0;
+        }
+        if ui.selectable_label(dificil, tx("Difícil", "Hard")).clicked() {
+            op.escalado = Escalado::dificil();
+            op.entr_nivel_pct = NIVEL_DIFICIL;
+        }
+        if !normal && !dificil {
+            ui.label(RichText::new(tx("(personalizada)", "(custom)")).color(TEXTO_SUAVE()));
+        }
+    });
+    nota(
+        ui,
+        tx(
+            "Difícil: Pokémon más fuertes desde antes, solo evoluciones finales desde la 4.ª medalla, ataques de hasta 70 de potencia antes del 1.er líder y entrenadores un 10 % más altos de nivel. Todo se puede ajustar después.",
+            "Hard: stronger Pokémon earlier, fully evolved only from the 4th badge, moves up to 70 power before the 1st leader and trainers 10% higher level. Everything can be tweaked afterwards.",
+        ),
+    );
+    ui.add_space(6.0);
+    let esc = &mut op.escalado;
     ui.checkbox(&mut esc.activo, RichText::new(tx("Escalado de dificultad según las medallas", "Difficulty scaling by badges")).strong());
     nota(
         ui,

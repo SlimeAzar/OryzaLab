@@ -84,7 +84,7 @@ pub enum ModoMt {
 /// Tramos: 0 = antes de la 1.ª medalla ... 8 = Liga Pokémon y después.
 pub const TRAMOS: usize = 9;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Escalado {
     pub activo: bool,
     /// Suma máxima de estadísticas base en cada tramo
@@ -98,6 +98,21 @@ pub struct Escalado {
     pub potencia_hasta: usize,
     pub a_salvajes: bool,
     pub a_entrenadores: bool,
+}
+
+impl Escalado {
+    /// Preajuste difícil: Pokémon más fuertes antes, evoluciones finales desde
+    /// la 4.ª medalla y ataques algo más potentes al principio.
+    pub fn dificil() -> Self {
+        Escalado {
+            ebs_max: [430, 470, 510, 560, 600, 650, 999, 999, 999],
+            ebs_min: [0, 0, 300, 360, 400, 440, 470, 490, 500],
+            final_desde: 4,
+            potencia_max: 70,
+            potencia_hasta: 1,
+            ..Escalado::default()
+        }
+    }
 }
 
 impl Default for Escalado {
