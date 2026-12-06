@@ -38,7 +38,11 @@ Solo sirven efectos que existan en algún movimiento clásico.
 
 ### 2. Nombre y descripción (textos 403 y 402)
 
-Nombres: máx. 16 caracteres en español y 15 en inglés. Descripciones: máx. 42
+Nombres: máx. **15 caracteres**. Con 16, el botón del movimiento sale
+**vacío** en combate, aunque en el resumen se vea bien (lo vimos con «Azote
+Torrencial» y «Martillo Colosal»). Por eso Boundless abrevia «Cadena Virul.» y
+nosotros «Azote Torrenc.» o «Mart. Colosal»; en las frases de combate va entero
+(`nombre_frase`). Descripciones: máx. 42
 caracteres por línea y 3 líneas.
 
 ### 3. Frases de combate (texto 16)
@@ -183,11 +187,43 @@ movimiento.
   apunta el archivo de 72 bytes de un movimiento (se usó para descartar la
   animación).
 
+## Animaciones propias
+
+Los guiones clásicos de `a/0/6/5` (hasta el 559) empiezan con un u32 (1) y 14
+posiciones de guion (casi siempre 0x3C). Cada orden es un u16 seguido de un
+número **fijo** de parámetros u32. Ese número se sacó del código: la tabla de
+órdenes está en ov168+0x15654 (78 funciones) y se cuenta cuántas veces llama
+cada una a la función que lee un parámetro (0x02015A04). Con esa tabla
+(`ARGS_ORDEN`) se leen bien 557 de los 559 guiones. Órdenes conocidas:
+
+| Orden | Qué hace |
+|---|---|
+| 0x06 | carga un archivo de partículas |
+| 0x07, 0x08 | lanza partículas sobre un Pokémon |
+| 0x0D | lanza partículas de un Pokémon a otro (proyectil) |
+| 0x34 | sonido: id, canal, lado, retraso en fotogramas, tono, volumen |
+| 0x39 | espera n fotogramas |
+| 0x38 | espera a que termine todo |
+| 0x4D | fin |
+
+El archivo 560 es una copia de Destructor que no usa nadie, así que ahí va una
+animación propia. Orbes Espectro usa una hecha a partir de Bola Sombra que forma
+y lanza tres orbes seguidos (`orbes_espectro`).
+
+Los 7 archivos extra sin usar (821 a 833) **no** son animaciones de movimientos
+sin publicar: son de la megaevolución y similares.
+
+## Movimientos que no se pueden usar dos veces seguidas
+
+Martillo Colosal (893) y Luna Roja (901). En ov167+0x1AEF8 está la función
+que dice si un movimiento no se puede elegir (elección, Mofa, Tormento,
+Anulación...). Se encontró buscando el número del mensaje de Tormento (580 del
+texto 18, cargado como `movs r2,#0x91; lsls r2,#2`). Su parte de Tormento
+(+0x1AFF4 a +0x1B036) se reescribe en el mismo espacio para que también valga
+sin Tormento para esos dos movimientos, con un mensaje propio (1192, añadido al
+final del texto 18). Detalles en `parche_dos_seguidas` y `mensaje_dos_seguidas`.
+
 ## Pendiente o ideas
 
-- Los B2MA que Boundless dejó preparados para movimientos sin publicar (por
-  ejemplo, el 730 para Pikaturbo) no se usan. Para usarlos habría que poner el
-  archivo extra en la tercera columna de la tabla, pero no sabemos si están
-  terminados: puede que algunos fallen.
 - Más movimientos (grupos B y C): los que necesitan efectos que no tiene ningún
   movimiento clásico requieren código nuevo.

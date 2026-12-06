@@ -112,7 +112,7 @@ pub const GRUPO_A: &[MovNuevo] = &[
     },
     MovNuevo {
         id: 617,
-        es: "Luz Aniquiladora",
+        es: "Luz Aniquilad.",
         en: "Light of Ruin",
         desc_es: "Dispara un potente rayo de luz, pero el\nusuario también recibe la mitad del\ndaño causado.",
         desc_en: "The user fires a powerful beam of light.\nThis also damages the user quite a lot.",
@@ -256,7 +256,7 @@ pub const GRUPO_A: &[MovNuevo] = &[
     },
     MovNuevo {
         id: 818,
-        es: "Azote Torrencial",
+        es: "Azote Torrenc.",
         en: "Surging Strikes",
         desc_es: "Golpea tres veces seguidas con la\nfuerza del agua. Siempre asesta un\ngolpe crítico.",
         desc_en: "The user strikes the target three times\nin a row with the Water style. This move\nalways results in a critical hit.",
@@ -292,7 +292,7 @@ pub const GRUPO_A: &[MovNuevo] = &[
     },
     MovNuevo {
         id: 823,
-        es: "Patada Relámpago",
+        es: "Patada Relámp.",
         en: "Thunderous Kick",
         desc_es: "Patada veloz como el rayo. Baja 1 nivel\nla Defensa del objetivo.",
         desc_en: "The user overwhelms the target with\nlightning-like movement before\ndelivering a kick. Lowers its Defense.",
@@ -337,12 +337,37 @@ pub const GRUPO_A: &[MovNuevo] = &[
     },
     MovNuevo {
         id: 836,
-        es: "Viento Carámbano",
+        es: "Viento Carámb.",
         en: "Mountain Gale",
         desc_es: "Lanza trozos de hielo gigantes. Tiene un\n30 % de probabilidad de hacer\nretroceder al objetivo.",
         desc_en: "The user hurls giant chunks of ice at the\ntarget to inflict damage. This may also\nmake the target flinch.",
         base: 556,
         cambios: &[(POT, 100), (PREC, 85), (PP, 10)],
+    },
+    MovNuevo {
+        id: 893,
+        es: "Mart. Colosal",
+        en: "Gigaton Hammer",
+        desc_es: "Golpea con un martillo enorme. No se
+puede usar dos veces seguidas.",
+        desc_en: "The user swings its whole body around to
+attack with its huge hammer. Can't be
+used twice in a row.",
+        base: 442,
+        cambios: &[(POT, 160), (PP, 5), (RETROCESO, 0), (EFECTO, 0)],
+    },
+    MovNuevo {
+        id: 901,
+        es: "Luna Roja",
+        en: "Blood Moon",
+        desc_es: "Desata el poder de una luna llena roja
+como la sangre. No se puede usar dos
+veces seguidas.",
+        desc_en: "The user unleashes the full brunt of its
+spirit from a full moon. Can't be used
+twice in a row.",
+        base: 129,
+        cambios: &[(POT, 140), (PREC, 100), (PP, 5), (OBJETIVO, 0), (EFECTO, 0)],
     },
 ];
 
@@ -406,6 +431,23 @@ fn frases_usado(usado: &[Vec<u16>], nombres: &[Vec<u16>], base: usize, i: usize,
         .collect()
 }
 
+/// Nombre entero para las frases de combate. En el menú de combate los nombres
+/// de más de 15 caracteres salen vacíos: estos van abreviados en el texto 403,
+/// como hace Boundless con «Cadena Virul.», pero en las frases van enteros.
+fn nombre_frase(m: &MovNuevo, espanol: bool) -> &'static str {
+    if !espanol {
+        return m.en;
+    }
+    match m.id {
+        818 => "Azote Torrencial",
+        823 => "Patada Relámpago",
+        836 => "Viento Carámbano",
+        617 => "Luz Aniquiladora",
+        893 => "Martillo Colosal",
+        _ => m.es,
+    }
+}
+
 fn cadena(s: &str) -> Vec<u16> {
     let mut v: Vec<u16> = Vec::new();
     for c in s.chars() {
@@ -439,6 +481,10 @@ pub fn aplicar(nds: &mut Nds, movs: &mut Narc, txt: &mut Narc, movs_n: &mut [Str
     let mut hechos = Vec::new();
     for &id in ids {
         let Some(m) = buscar(id) else { continue };
+        // Sin el parche no tendrían su restricción
+        if DOS_SEGUIDAS.contains(&id) && !(mensaje_dos_seguidas(txt, espanol) && parche_dos_seguidas(nds)) {
+            continue;
+        }
         let i = m.id as usize;
         // Solo se rellenan huecos vacíos
         if valido(movs_n, i) || i >= movs.archivos.len() || i >= nombres.len() || i >= descs.len() || tabla.len() >= 255 {
@@ -448,7 +494,7 @@ pub fn aplicar(nds: &mut Nds, movs: &mut Narc, txt: &mut Narc, movs_n: &mut [Str
         // Sin sus frases de combate no se puede añadir
         // Las frases son iguales para todos salvo el nombre: si no se encuentra
         // el del movimiento base (p. ej. va abreviado), se usa otro
-        let Some(frases) = std::iter::once(m.base as usize).chain(1..nombres.len().min(560)).find_map(|b| frases_usado(&usado, &nombres, b, i, nom)) else { continue };
+        let Some(frases) = std::iter::once(m.base as usize).chain(1..nombres.len().min(560)).find_map(|b| frases_usado(&usado, &nombres, b, i, nombre_frase(m, espanol))) else { continue };
         for (k, f) in frases.into_iter().enumerate() {
             usado[i * 3 + k] = f;
         }
@@ -462,7 +508,15 @@ pub fn aplicar(nds: &mut Nds, movs: &mut Narc, txt: &mut Narc, movs_n: &mut [Str
         }
         movs.archivos[i] = x;
         tabla.retain(|e| e[0] != m.id);
-        tabla.push([m.id, animacion(m), 0]);
+        let mut anim = animacion(m);
+        // Animación propia, si el hueco libre sigue siendo la copia de Destructor
+        if m.id == ORBES_ESPECTRO && an.archivos.get(ARCH_PROPIA) == an.archivos.get(1) {
+            if let Some(g) = an.archivos.get(BOLA_SOMBRA).and_then(|b| orbes_espectro(b)) {
+                an.archivos[ARCH_PROPIA] = g;
+                anim = ARCH_PROPIA as u16;
+            }
+        }
+        tabla.push([m.id, anim, 0]);
         nombres[i] = cadena(nom);
         descs[i] = cadena(desc);
         movs_n[i] = nom.to_string();
@@ -498,6 +552,95 @@ pub fn aplicar(nds: &mut Nds, movs: &mut Narc, txt: &mut Narc, movs_n: &mut [Str
 // del código y su dirección (que ya se recoloca) se cambia en las dos
 // funciones que la recorren, junto con su número de entradas.
 
+// Movimientos que no se pueden usar dos veces seguidas
+//
+// En ov167+0x1AEF8 está la función que dice si un movimiento no se puede
+// elegir (r5 = movimiento, r6 = Pokémon, r4 = mensaje): elección, Mofa,
+// Tormento, Anulación... La parte de Tormento (+0x1AFF4) es «si sufre Tormento
+// (estado 0xC) y es el movimiento del turno anterior, no se puede, con el
+// mensaje 580 del texto 18». Se reescribe en el mismo sitio para que también
+// valga sin Tormento si el movimiento es 893 o 901 (893 + 8), con un mensaje
+// propio sin «debido a Tormento» (MENSAJE, añadido al final del texto 18; es
+// 149 << 3 para que quepa en dos instrucciones). El número del mensaje se
+// guarda en [sp] durante la llamada; el mensaje se arma saltando al trozo
+// igual de la comprobación anterior (+0x1AFD0). Tormento no cambia.
+
+const PARCHE_OV: u32 = 167;
+const PARCHE_POS: usize = 0x1AFF4;
+const PARCHE_ORIG: &str = "301c0c2107f004f900281ad0301c07f079fb854215d1002c10d09122201c022192001cf009f9301c06f0b0f9011c201c1cf01ef9201c291c1cf01af905b00120f0bd";
+const PARCHE_NUEVO: &str = "0e4885420bd00830854208d0301c0c2107f0fef8002814d09122920001e09522d2000092301c07f06dfb854209d1002c01d0009ad2e705b00120f0bd7d030000c046";
+/// Texto de los mensajes de combate y mensajes que se usan.
+const TEXTO_MENSAJES: usize = 18;
+const MENSAJE_TORMENTO: usize = 580;
+const MENSAJE: usize = 1192;
+/// Mensajes que tiene el texto 18 en v1.0.9.
+const MENSAJES_ORIG: usize = 1189;
+/// Movimientos a los que se aplica (el segundo es el primero + 8).
+const DOS_SEGUIDAS: [u16; 2] = [893, 901];
+
+fn hex(s: &str) -> Vec<u8> {
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+}
+
+/// Añade al texto 18 las tres frases «¡X no puede usar el mismo movimiento dos
+/// veces seguidas!» (tuyo, salvaje, rival): las de Tormento sin su final.
+/// `false` si el texto no es el esperado.
+fn mensaje_dos_seguidas(txt: &mut Narc, espanol: bool) -> bool {
+    let Some(mut t) = txt.archivos.get(TEXTO_MENSAJES).and_then(|f| textos_crudos(f)) else { return false };
+    let quitar = {
+        let mut v = cadena(if espanol { "debido a Tormento" } else { "due to the torment" });
+        v.pop();
+        v
+    };
+    let nuevas: Option<Vec<Vec<u16>>> = (0..3)
+        .map(|k| {
+            let f = t.get(MENSAJE_TORMENTO + k)?;
+            let p = f.windows(quitar.len()).position(|w| w == quitar.as_slice())?;
+            // En el juego va «...seguidas[F000 BE00 0000][FFFE]debido a
+            // Tormento!»: se quita también la pausa y el salto de línea
+            let mut q = p;
+            while q > 0 && matches!(f[q - 1], 0x20 | 0xFFFE) {
+                q -= 1;
+            }
+            if q >= 3 && f[q - 3] == 0xF000 && f[q - 1] == 0 {
+                q -= 3;
+            }
+            let mut r = f[..q].to_vec();
+            r.extend_from_slice(&f[p + quitar.len()..]);
+            Some(r)
+        })
+        .collect();
+    let Some(nuevas) = nuevas else { return false };
+    if t.len() >= MENSAJE + 3 && t[MENSAJE..MENSAJE + 3] == nuevas[..] {
+        return true;
+    }
+    if t.len() != MENSAJES_ORIG {
+        return false;
+    }
+    // Relleno hasta MENSAJE (nunca se muestra) y las tres frases
+    while t.len() < MENSAJE {
+        t.push(nuevas[0].clone());
+    }
+    t.extend(nuevas);
+    txt.archivos[TEXTO_MENSAJES] = escribir_textos(&txt.archivos[TEXTO_MENSAJES], &t);
+    true
+}
+
+/// Aplica el parche (o comprueba que ya está). `false` si ov167 no es el esperado.
+fn parche_dos_seguidas(nds: &mut Nds) -> bool {
+    let Ok(mut o) = nds.overlay(PARCHE_OV) else { return false };
+    let (orig, nuevo) = (hex(PARCHE_ORIG), hex(PARCHE_NUEVO));
+    let Some(trozo) = o.get(PARCHE_POS..PARCHE_POS + orig.len()) else { return false };
+    if trozo == nuevo.as_slice() {
+        return true;
+    }
+    if trozo != orig.as_slice() {
+        return false;
+    }
+    o[PARCHE_POS..PARCHE_POS + nuevo.len()].copy_from_slice(&nuevo);
+    nds.escribir_overlay(PARCHE_OV, &o).is_ok()
+}
+
 /// Archivo de a/0/6/5 con la tabla.
 const ARCH_TABLA: usize = 844;
 /// Dirección en la que está enlazado el código.
@@ -526,8 +669,115 @@ fn animacion(m: &MovNuevo) -> u16 {
         824 => 556, // Lanza Glacial: Chuzos
         828 => 428, // Asalto Barrera: Cabezazo Zen
         832 => 94,  // Poder Místico: Psíquico
+        893 => 152, // Martillo Colosal: Martillazo
+        901 => 236, // Luna Roja: Luz Lunar
         _ => m.base,
     }
+}
+
+// Animaciones propias
+//
+// Los guiones de animación de a/0/6/5 (los clásicos, hasta el 559) empiezan
+// con un u32 (1) y 14 posiciones de guion (u32; casi siempre todas 0x3C). Cada
+// orden es un u16 seguido de un número fijo de parámetros u32, que se sacó de
+// la tabla de órdenes de ov168 (+0x15654, 78 funciones): cuántas veces llama
+// cada función a la que lee un parámetro (0x02015A04). La 0x4D termina.
+// Órdenes vistas: 0x06 carga partículas, 0x07/0x08 las lanza en un Pokémon,
+// 0x0D las lanza de uno a otro, 0x34 sonido (id, canal, lado, retraso...),
+// 0x39 espera n fotogramas, 0x38 espera a que acabe todo.
+//
+// El archivo 560 es una copia de Destructor que no usa ningún movimiento (los
+// clásicos llegan al 559 y desde el 561 son efectos): ahí va la animación
+// propia de Orbes Espectro.
+
+/// Parámetros de cada orden de los guiones de animación.
+const ARGS_ORDEN: [u8; 78] = [
+    5, 10, 6, 6, 2, 0, 1, 11, 15, 11, 10, 1, 11, 13, 11, 13, 0, 0, 7, 9, 6, 7, 6, 6, 6, 4, 2, 5, 2, 2, 7, 1, 5, 8, 2, 1, 1, 6, 6, 2, 1,
+    6, 5, 2, 7, 7, 7, 7, 2, 5, 1, 2, 9, 1, 8, 9, 1, 1, 1, 4, 4, 3, 1, 1, 2, 3, 0, 7, 1, 6, 3, 0, 1, 0, 1, 1, 1, 0,
+];
+const FIN_GUION: u16 = 0x4D;
+/// Hueco libre de a/0/6/5 para la animación propia.
+const ARCH_PROPIA: usize = 560;
+const ORBES_ESPECTRO: u16 = 825;
+const BOLA_SOMBRA: usize = 247;
+
+/// Órdenes del guion que empieza en `p`: (orden, bytes con sus parámetros).
+fn ordenes(f: &[u8], mut p: usize) -> Option<Vec<(u16, &[u8])>> {
+    let mut v = Vec::new();
+    loop {
+        let op = u16::from_le_bytes(f.get(p..p + 2)?.try_into().ok()?);
+        let n = 2 + 4 * *ARGS_ORDEN.get(op as usize)? as usize;
+        v.push((op, f.get(p..p + n)?));
+        p += n;
+        if op == FIN_GUION {
+            return Some(v);
+        }
+    }
+}
+
+/// Orbes Espectro: la animación de Bola Sombra, pero forma y lanza tres orbes
+/// uno detrás de otro. `None` si Bola Sombra no es la esperada.
+fn orbes_espectro(bola: &[u8]) -> Option<Vec<u8>> {
+    if bola.len() < 0x3C || u32_en(bola, 0)? != 1 || (1..15).any(|k| u32_en(bola, 4 * k) != Some(0x3C)) {
+        return None;
+    }
+    let o = ordenes(bola, 0x3C)?;
+    // Guion de Bola Sombra (v1.0.9): 0-12 sonidos de carga, 13 carga las
+    // partículas, 14-16 forman el orbe, 17 espera 80, 18 oscurece el fondo,
+    // 19 lanza el orbe, 20 espera 10, 21 impacto, 22-26 el rival parpadea y
+    // tiembla, 27 espera a que acabe, 28-29 restaura, 30 aclara el fondo,
+    // 31 espera, 32 fin.
+    let esperado: [u16; 33] = [
+        0x01, 0x1A, 0x34, 0x3A, 0x34, 0x34, 0x37, 0x37, 0x36, 0x3A, 0x3A, 0x34, 0x3A, 0x06, 0x08, 0x08, 0x08, 0x39, 0x00, 0x0D,
+        0x39, 0x07, 0x1A, 0x1B, 0x12, 0x39, 0x1B, 0x38, 0x1A, 0x1A, 0x00, 0x38, 0x4D,
+    ];
+    if o.len() != esperado.len() || o.iter().zip(esperado).any(|(a, b)| a.0 != b) {
+        return None;
+    }
+    let orden = |op: u16, args: &[i32]| {
+        let mut v = op.to_le_bytes().to_vec();
+        for a in args {
+            v.extend_from_slice(&a.to_le_bytes());
+        }
+        v
+    };
+    // Sonido del lanzamiento: el de Bola Sombra (orden 11) con otro retraso
+    let sonido = |retraso: i32| {
+        let mut s = o[11].1.to_vec();
+        s[2 + 12..2 + 16].copy_from_slice(&retraso.to_le_bytes());
+        s
+    };
+    let mut g: Vec<u8> = Vec::new();
+    // Primer orbe, como Bola Sombra
+    for (_, b) in &o[..=18] {
+        g.extend_from_slice(b);
+    }
+    for k in 0..3 {
+        if k > 0 {
+            // Forma el siguiente orbe
+            for (_, b) in &o[14..=16] {
+                g.extend_from_slice(b);
+            }
+            g.extend(orden(0x39, &[45]));
+            g.extend(orden(0x3A, &[0]));
+            g.extend(sonido(30));
+            g.extend(orden(0x3A, &[1]));
+        }
+        // Lanzamiento, impacto y temblor del rival
+        for (_, b) in &o[19..=27] {
+            g.extend_from_slice(b);
+        }
+        g.extend_from_slice(o[29].1);
+    }
+    for i in [28, 30, 31, 32] {
+        g.extend_from_slice(o[i].1);
+    }
+    let mut f = bola[..0x3C].to_vec();
+    f.extend(g);
+    while f.len() % 4 != 0 {
+        f.push(0);
+    }
+    Some(f)
 }
 
 fn u32_en(f: &[u8], p: usize) -> Option<u32> {
@@ -561,6 +811,20 @@ fn leer_tabla(f: &[u8]) -> Option<Vec<[u16; 3]>> {
         let p = ini + 6 * k;
         [0, 2, 4].map(|o| u16::from_le_bytes([f[p + o], f[p + o + 1]]))
     }).collect())
+}
+
+/// Pruebas: cambia el archivo extra (tercera columna) de movimientos que ya
+/// están en la tabla. `None` si el formato no es el esperado o falta alguno.
+pub fn poner_extras(f: &[u8], pares: &[(u16, u16)]) -> Option<Vec<u8>> {
+    let dir = u32_en(f, USOS_TABLA[0].0)?;
+    let n = leer_tabla(f)?.len();
+    let ini = (dir - BASE_ENLACE) as usize + 0x10;
+    let mut r = f.to_vec();
+    for &(m, e) in pares {
+        let k = (0..n).find(|&k| u16::from_le_bytes([r[ini + 6 * k], r[ini + 6 * k + 1]]) == m)?;
+        r[ini + 6 * k + 4..ini + 6 * k + 6].copy_from_slice(&e.to_le_bytes());
+    }
+    Some(r)
 }
 
 /// El archivo con `tabla` añadida al final del código.

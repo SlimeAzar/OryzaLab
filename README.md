@@ -57,11 +57,13 @@ español o en inglés: los datos se leen del propio juego. Se guarda una ROM nue
   especial, según su Ataque y Ataque Especial), y
   potencia, precisión, PP y tipo aleatorios.
 - **Añadir más movimientos (experimental, solo Boundless)**: rellena huecos
-  vacíos con 30 movimientos de generaciones posteriores (Mirada Heladora, Orbes
+  vacíos con 32 movimientos de generaciones posteriores (Mirada Heladora, Orbes
   Espectro, Pikaturbo, Lanza Glacial...), con nombre y descripción en el idioma
-  de la ROM. Se eligen en una lista con
+  de la ROM. Martillo Colosal y Luna Roja no se pueden usar dos veces seguidas,
+  como en los juegos nuevos. Se eligen en una lista con
   buscador y entran en el reparto de movimientos por nivel, MT y tutores. Cada
-  uno usa la animación de un movimiento parecido (Pikaturbo, la de Chispa).
+  uno usa la animación de un movimiento parecido (Pikaturbo, la de Chispa);
+  Orbes Espectro tiene una propia que lanza tres orbes.
   Puede dar errores en el juego. En el editor de partidas solo se pueden elegir
   si se activa *Opciones › Movimientos nuevos (experimental)*.
 - **MT/MO y tutores**: movimientos aleatorios en las MT y en los tutores

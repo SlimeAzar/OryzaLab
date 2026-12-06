@@ -51,6 +51,42 @@ fn main() {
         std::fs::write(&a[3], &nds.datos).unwrap();
         return;
     }
+    if a.len() == 4 && a[1] == "--texto" {
+        // Imprime las cadenas de un texto de a/0/0/2: aleatorizar --texto <rom> <n>
+        let nds = Nds::abrir(std::fs::read(&a[2]).expect("ROM")).expect("ROM");
+        let txt = boundless::rom::Narc::leer(nds.archivo("a/0/0/2").unwrap()).unwrap();
+        for (i, c) in boundless::rom::textos(&txt.archivos[a[3].parse::<usize>().unwrap()]).iter().enumerate() {
+            println!("{i}	{}	{c}", c.chars().count());
+        }
+        return;
+    }
+    if a.len() == 4 && a[1] == "--buscar" {
+        // Busca un texto en todos los archivos de a/0/0/2: aleatorizar --buscar <rom> <texto>
+        let nds = Nds::abrir(std::fs::read(&a[2]).expect("ROM")).expect("ROM");
+        let txt = boundless::rom::Narc::leer(nds.archivo("a/0/0/2").unwrap()).unwrap();
+        for (k, f) in txt.archivos.iter().enumerate() {
+            for (i, c) in boundless::rom::textos(f).iter().enumerate() {
+                if c.contains(a[3].as_str()) {
+                    println!("{k}	{i}	{c}");
+                }
+            }
+        }
+        return;
+    }
+    if a.len() == 5 && a[1] == "--extras" {
+        // Prueba: aleatorizar --extras <rom> <salida> mov:archivo,mov:archivo...
+        // cambia el archivo extra de animación de movimientos de la tabla de Boundless
+        let mut nds = Nds::abrir(std::fs::read(&a[2]).expect("ROM")).expect("ROM");
+        let mut an = boundless::rom::Narc::leer(nds.archivo("a/0/6/5").unwrap()).unwrap();
+        let pares: Vec<(u16, u16)> = a[4].split(',').map(|p| {
+            let (m, e) = p.split_once(':').expect("mov:archivo");
+            (m.parse().unwrap(), e.parse().unwrap())
+        }).collect();
+        an.archivos[844] = boundless::movs_nuevos::poner_extras(&an.archivos[844], &pares).expect("tabla");
+        nds.reemplazar("a/0/6/5", &an.escribir()).unwrap();
+        std::fs::write(&a[3], &nds.datos).unwrap();
+        return;
+    }
     if a.len() < 3 {
         eprintln!("uso: aleatorizar <rom.nds> <salida.nds> [semilla]");
         std::process::exit(2);
