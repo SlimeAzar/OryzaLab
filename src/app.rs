@@ -707,16 +707,6 @@ impl App {
                         }
                     });
                     ui.menu_button(tx("Opciones", "Options"), |ui| {
-                        ui.menu_button(tx("Idioma", "Language"), |ui| {
-                            if ui.radio(self.idioma == Idioma::Es, "Español").clicked() {
-                                self.cambiar_idioma(Idioma::Es);
-                                ui.close();
-                            }
-                            if ui.radio(self.idioma == Idioma::En, "English").clicked() {
-                                self.cambiar_idioma(Idioma::En);
-                                ui.close();
-                            }
-                        });
                         ui.menu_button(tx("Motor de dibujo", "Renderer"), |ui| {
                             let actual = if self.motor_actual_gpu { "OpenGL (GPU)" } else { "CPU" };
                             ui.label(RichText::new(tf!("Ahora: {actual}. El cambio se aplica al reiniciar.", "Now: {actual}. The change applies after restarting.")).small().color(TEXTO_SUAVE()));
@@ -1402,6 +1392,24 @@ impl App {
                             let claro = !self.claro;
                             self.cambiar_tema(&ctx, claro);
                         }
+                        // Idioma de toda la app (globo terráqueo)
+                        let (r, resp) = ui.allocate_exact_size(vec2(46.0, 42.0), Sense::click());
+                        sobre_boton |= resp.hovered();
+                        if resp.hovered() {
+                            ui.painter().rect_filled(r, CornerRadius::ZERO, TARJETA_HOVER());
+                        }
+                        pintar_glifo(ui.painter(), egui::Rect::from_center_size(r.center(), vec2(14.0, 14.0)), Glifo::Planeta, GLIFO());
+                        let resp = resp.on_hover_text(tx("Idioma / Language", "Language / Idioma"));
+                        egui::Popup::menu(&resp).show(|ui| {
+                            if ui.radio(self.idioma == Idioma::Es, "Español").clicked() {
+                                self.cambiar_idioma(Idioma::Es);
+                                ui.close();
+                            }
+                            if ui.radio(self.idioma == Idioma::En, "English").clicked() {
+                                self.cambiar_idioma(Idioma::En);
+                                ui.close();
+                            }
+                        });
                     });
                 });
                 if !sobre_boton {
@@ -1451,8 +1459,7 @@ impl App {
     }
 
     fn pagina_randomizer(&mut self, ui: &mut egui::Ui) {
-        let nacional = &self.datos.nacional;
-        self.random.ui(ui, nacional);
+        self.random.ui(ui, self.datos, &mut self.iconos);
     }
 
     fn pagina_ayuda(&mut self, ui: &mut egui::Ui) {
@@ -1491,8 +1498,9 @@ impl App {
             ]);
             seccion(ui, "Randomizer", "ROM .nds", &[
                 tx("Abre (o arrastra) una ROM de Pokémon Negro 2 o Boundless Black 2, en español o en inglés. Los datos se leen del propio juego.", "Open (or drag in) a Pokémon Black 2 or Boundless Black 2 ROM, in Spanish or English. Data is read from the game itself."),
-                tx("Elige las opciones por pestañas (Pokémon, Movimientos, Entrenadores, Salvajes y Escalado de dificultad) y pulsa Aleatorizar y guardar.", "Pick options in the tabs (Pokémon, Moves, Trainers, Wild Pokémon and Difficulty scaling) and press Randomize and save."),
-                tx("El escalado limita la fuerza de los Pokémon según las medallas: la tabla de estadísticas base por tramo se puede editar.", "Scaling limits Pokémon strength by badges: the base stat table per stage is editable."),
+                tx("Elige las opciones por pestañas (Pokémon, Iniciales y estáticos, Movimientos, MT/MO y tutores, Entrenadores, Salvajes, Objetos y Dificultad) y pulsa Aleatorizar y guardar.", "Pick options in the tabs (Pokémon, Starters & statics, Moves, TMs/HMs & tutors, Trainers, Wild Pokémon, Items and Difficulty) and press Randomize and save."),
+                tx("Dificultad Normal o Difícil (preajustadas) o Personalizada: suma de estadísticas base y potencia máxima de los ataques en cada tramo de medallas.", "Normal or Hard difficulty (presets) or Custom: base stat total and max move power for each badge stage."),
+                tx("Si desmarcas «Ocultos» en los iniciales, verás antes qué tres Pokémon te tocarán con esa semilla.", "If you untick \"Hidden\" for the starters, you'll see beforehand which three Pokémon you'll get with that seed."),
                 tx("Se crea una ROM nueva y un .txt con los cambios; la ROM original nunca se modifica. Usa una partida nueva.", "A new ROM and a .txt with the changes are created; the original ROM is never modified. Start a new game."),
             ]);
             seccion(ui, tx("Atajos", "Shortcuts"), tx("teclado", "keyboard"), &[
@@ -1504,6 +1512,7 @@ impl App {
                 tx("Haz una copia de tu partida antes de editarla.", "Make a backup of your save before editing it."),
                 tx("OryzaLab recalcula las sumas de comprobación y el resumen SHA-256 que exige Boundless; otros editores no lo hacen y el juego da la partida por borrada.", "OryzaLab recalculates the checksums and the SHA-256 digest Boundless requires; other editors don't, and the game then treats the save as deleted."),
                 tx("No hay comprobaciones de legalidad: es una herramienta para probar.", "There are no legality checks: it's a testing tool."),
+                tx("El globo terráqueo de la barra superior cambia el idioma de toda la aplicación (español o inglés).", "The globe in the top bar switches the whole app's language (Spanish or English)."),
                 tx("Al abrirse, OryzaLab mira si hay una versión nueva y te pregunta si quieres actualizar (Opciones › Buscar actualizaciones).", "When it opens, OryzaLab checks for a new version and asks if you want to update (Options › Check for updates)."),
             ]);
         });

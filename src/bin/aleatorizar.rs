@@ -5,6 +5,27 @@ use boundless::rom::Nds;
 
 fn main() {
     let a: Vec<String> = std::env::args().collect();
+    if a.len() == 3 && a[1] == "--prueba" {
+        // Comprueba la compresión BLZ y los textos sin escribir nada
+        let nds = Nds::abrir(std::fs::read(&a[2]).expect("ROM")).expect("ROM");
+        let t = std::time::Instant::now();
+        let a9 = nds.arm9().expect("arm9");
+        let c = boundless::rom::blz_comprimir(&a9, 0x4000);
+        let d = boundless::rom::blz_descomprimir(&c).expect("blz");
+        let orig = u32::from_le_bytes(nds.datos[0x2C..0x30].try_into().unwrap());
+        println!("arm9 {} -> {} (original {orig}) igual={} {:?}", a9.len(), c.len(), d == a9, t.elapsed());
+        let o = nds.overlay(36).expect("ovl");
+        let c = boundless::rom::blz_comprimir(&o, 0);
+        println!("ovl36 {} -> {} igual={}", o.len(), c.len(), boundless::rom::blz_descomprimir(&c).unwrap() == o);
+        let txt = boundless::rom::Narc::leer(nds.archivo("a/0/0/2").unwrap()).unwrap();
+        for k in [63usize, 64, 402] {
+            let f = &txt.archivos[k];
+            let cr = boundless::rom::textos_crudos(f).expect("crudos");
+            let w = boundless::rom::escribir_textos(f, &cr);
+            println!("texto {k}: {} cadenas, idéntico={} ({} / {})", cr.len(), &w == f, w.len(), f.len());
+        }
+        return;
+    }
     if a.len() < 3 {
         eprintln!("uso: aleatorizar <rom.nds> <salida.nds> [semilla]");
         std::process::exit(2);
@@ -16,13 +37,24 @@ fn main() {
     let semilla: u64 = a.get(3).and_then(|s| s.parse().ok()).unwrap_or(12345);
     let datos = std::fs::read(&a[1]).expect("no se puede leer la ROM");
     let mut nds = Nds::abrir(datos).expect("ROM no válida");
-    let info = leer_info(&nds).expect("info");
+    let info = leer_info(&nds, &[]).expect("info");
     println!("{} [{}] ases {:?}", info.nombre(), info.codigo, info.ases_lideres);
     let nacional = boundless::datos::Datos::cargar().nacional;
     let mut op = Opciones::default();
     op.aprendizaje = boundless::random::ModoMovs::MismoTipo;
     op.habilidades = true;
     op.entr_objetos = true;
+    op.mt_movs = true;
+    op.mt_compat = boundless::random::ModoMt::PorTipo;
+    op.tutor_movs = true;
+    op.tutor_compat = boundless::random::ModoMt::PorTipo;
+    op.objetos_suelo = boundless::random::Modo3::Aleatorio;
+    op.objetos_salvajes = true;
+    op.obj_megapiedras = true;
+    op.iniciales = boundless::random::ModoIniciales::DosEvoluciones;
+    op.estaticos = boundless::random::ModoEstaticos::Similar;
+    op.intercambios = boundless::random::ModoIntercambios::Ambos;
+    op.inter_ivs = true;
     let log = aleatorizar(&mut nds, &op, semilla, &nacional).expect("aleatorizar");
     std::fs::write(&a[2], &nds.datos).expect("escribir");
     println!("{log}");

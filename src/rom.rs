@@ -133,6 +133,115 @@ impl Nds {
     /// Sustituye un archivo: en su sitio si cabe, si no en el primer hueco libre.
     pub fn reemplazar(&mut self, ruta: &str, nuevo: &[u8]) -> Result<(), String> {
         let id = *self.rutas.get(ruta).ok_or_else(|| format!("{ruta}?"))?;
+        self.reemplazar_id(id, nuevo, ruta)
+    }
+
+    /// Primer hueco libre (alineado) de `tam` bytes por debajo del límite DS.
+    fn hueco(&self, zonas: &[(usize, usize)], tam: usize, alin: usize) -> Option<usize> {
+        let lim = self.limite_ntr();
+        let mut fin_previo = 0usize;
+        for &(zs, ze) in zonas.iter().chain(std::iter::once(&(lim, lim))) {
+            let ini = (fin_previo + alin - 1) & !(alin - 1);
+            if zs >= ini && zs - ini >= tam && ini + tam <= lim {
+                return Some(ini);
+            }
+            fin_previo = fin_previo.max(ze);
+        }
+        None
+    }
+
+    // --- ARM9 y overlays (comprimidos con BLZ) ---
+
+    /// Dirección del bloque de parámetros del arm9 (antes de la marca nitrocode).
+    fn params_arm9(a9: &[u8]) -> Option<usize> {
+        let marca = [0x21, 0x06, 0xC0, 0xDE, 0xDE, 0xC0, 0x06, 0x21];
+        let i = a9.windows(8).position(|w| w == marca)?;
+        i.checked_sub(0x1C)
+    }
+
+    /// ARM9 descomprimido.
+    pub fn arm9(&self) -> Result<Vec<u8>, String> {
+        let o = u32le(&self.datos, 0x20) as usize;
+        let ram = u32le(&self.datos, 0x28) as usize;
+        let n = u32le(&self.datos, 0x2C) as usize;
+        let a9 = self.datos.get(o..o + n).ok_or("ARM9")?;
+        let Some(p) = Self::params_arm9(a9) else { return Ok(a9.to_vec()) };
+        let fin = u32le(a9, p + 0x14) as usize;
+        if fin == 0 {
+            return Ok(a9.to_vec());
+        }
+        let clen = fin.checked_sub(ram).filter(|&c| c <= n).ok_or("ARM9")?;
+        let mut r = blz_descomprimir(&a9[..clen])?;
+        r.extend_from_slice(&a9[clen..]);
+        let p2 = Self::params_arm9(&r).ok_or("ARM9")?;
+        put32(&mut r, p2 + 0x14, 0);
+        Ok(r)
+    }
+
+    /// Guarda el ARM9 (descomprimido): se vuelve a comprimir y se coloca en su
+    /// sitio si cabe o en un hueco libre.
+    pub fn escribir_arm9(&mut self, a9: &[u8]) -> Result<(), String> {
+        let ram = u32le(&self.datos, 0x28);
+        let p = Self::params_arm9(a9).ok_or("ARM9")?;
+        let mut c = blz_comprimir(a9, 0x4000);
+        // El final de la parte comprimida va en los parámetros (en la parte sin comprimir)
+        let fin = ram + c.len() as u32;
+        put32(&mut c, p + 0x14, fin);
+        let o = u32le(&self.datos, 0x20) as usize;
+        let n = u32le(&self.datos, 0x2C) as usize;
+        let mut zonas: Vec<(usize, usize)> = self.zonas(usize::MAX).into_iter().filter(|&z| z != (o, o + n)).collect();
+        zonas.sort();
+        let siguiente = zonas.iter().map(|z| z.0).filter(|&z| z >= o).min().unwrap_or(usize::MAX).min(self.limite_ntr());
+        let destino = if o + c.len() <= siguiente {
+            o
+        } else {
+            self.hueco(&zonas, c.len(), 0x1000).ok_or_else(|| crate::i18n::tx("No queda sitio libre en la ROM (ARM9)", "There's no free space left in the ROM (ARM9)").to_string())?
+        };
+        if destino != o {
+            for b in &mut self.datos[o..o + n] {
+                *b = 0xFF;
+            }
+        }
+        self.datos[destino..destino + c.len()].copy_from_slice(&c);
+        put32(&mut self.datos, 0x20, destino as u32);
+        put32(&mut self.datos, 0x2C, c.len() as u32);
+        let usado = (u32le(&self.datos, 0x80) as usize).max(destino + c.len());
+        put32(&mut self.datos, 0x80, usado as u32);
+        Ok(())
+    }
+
+    fn entrada_overlay(&self, num: u32) -> Option<usize> {
+        let o = u32le(&self.datos, 0x50) as usize;
+        let n = u32le(&self.datos, 0x54) as usize / 32;
+        (0..n).map(|k| o + k * 32).find(|&e| u32le(&self.datos, e) == num)
+    }
+
+    /// Overlay del ARM9 descomprimido.
+    pub fn overlay(&self, num: u32) -> Result<Vec<u8>, String> {
+        let e = self.entrada_overlay(num).ok_or_else(|| format!("overlay {num}?"))?;
+        let id = u32le(&self.datos, e + 24) as usize;
+        let (s, f) = self.entrada(id);
+        let d = self.datos.get(s..f).ok_or("overlay")?;
+        if u32le(&self.datos, e + 28) & 0x0100_0000 != 0 {
+            blz_descomprimir(d)
+        } else {
+            Ok(d.to_vec())
+        }
+    }
+
+    pub fn escribir_overlay(&mut self, num: u32, d: &[u8]) -> Result<(), String> {
+        let e = self.entrada_overlay(num).ok_or_else(|| format!("overlay {num}?"))?;
+        let id = u32le(&self.datos, e + 24) as usize;
+        let flags = u32le(&self.datos, e + 28);
+        let comprimido = flags & 0x0100_0000 != 0;
+        let nuevo = if comprimido { blz_comprimir(d, 0) } else { d.to_vec() };
+        self.reemplazar_id(id, &nuevo, &format!("overlay {num}"))?;
+        let f = (flags & 0xFF00_0000) | (nuevo.len() as u32 & 0x00FF_FFFF);
+        put32(&mut self.datos, e + 28, if comprimido { f } else { flags });
+        Ok(())
+    }
+
+    fn reemplazar_id(&mut self, id: usize, nuevo: &[u8], ruta: &str) -> Result<(), String> {
         let (s, e) = self.entrada(id);
         let zonas = self.zonas(id);
         let lim = self.limite_ntr();
@@ -142,17 +251,7 @@ impl Nds {
         let destino = if s + tam <= siguiente && !solapa {
             s
         } else {
-            let mut fin_previo = 0usize;
-            let mut sitio = None;
-            for &(zs, ze) in zonas.iter().chain(std::iter::once(&(lim, lim))) {
-                let ini = (fin_previo + 0x1FF) & !0x1FF;
-                if zs >= ini && zs - ini >= tam && ini + tam <= lim {
-                    sitio = Some(ini);
-                    break;
-                }
-                fin_previo = fin_previo.max(ze);
-            }
-            let sitio = sitio.ok_or_else(|| format!("{} ({ruta}, {tam} bytes)", crate::i18n::tx("No queda sitio libre en la ROM", "There's no free space left in the ROM")))?;
+            let sitio = self.hueco(&zonas, tam, 0x200).ok_or_else(|| format!("{} ({ruta}, {tam} bytes)", crate::i18n::tx("No queda sitio libre en la ROM", "There's no free space left in the ROM")))?;
             for b in &mut self.datos[s..e] {
                 *b = 0xFF;
             }
@@ -171,6 +270,222 @@ impl Nds {
         let c = crc16(&self.datos[..0x15E]);
         self.datos[0x15E..0x160].copy_from_slice(&c.to_le_bytes());
     }
+}
+
+// ---------------------------------------------------------------------------
+// Compresión BLZ (la del ARM9 y los overlays): LZ que se lee desde el final
+// ---------------------------------------------------------------------------
+
+pub fn blz_descomprimir(d: &[u8]) -> Result<Vec<u8>, String> {
+    let mal = || "BLZ".to_string();
+    if d.len() < 8 {
+        return Ok(d.to_vec());
+    }
+    let cab = u32le(d, d.len() - 8) as usize;
+    let extra = u32le(d, d.len() - 4) as usize;
+    if extra == 0 {
+        return Ok(d.to_vec());
+    }
+    let hlen = cab >> 24;
+    let clen = cab & 0xFF_FFFF;
+    if clen > d.len() || hlen > clen {
+        return Err(mal());
+    }
+    let lim = d.len() - clen;
+    let mut buf = d.to_vec();
+    buf.resize(d.len() + extra, 0);
+    let mut src = d.len() - hlen;
+    let mut dst = buf.len();
+    while src > lim {
+        src -= 1;
+        let mut flags = buf[src];
+        for _ in 0..8 {
+            if src <= lim {
+                break;
+            }
+            if flags & 0x80 == 0 {
+                src -= 1;
+                dst = dst.checked_sub(1).ok_or_else(mal)?;
+                buf[dst] = buf[src];
+            } else {
+                src = src.checked_sub(2).ok_or_else(mal)?;
+                let v = buf[src] as usize | (buf[src + 1] as usize) << 8;
+                let n = (v >> 12) + 3;
+                let disp = (v & 0xFFF) + 3;
+                for _ in 0..n {
+                    dst = dst.checked_sub(1).ok_or_else(mal)?;
+                    buf[dst] = *buf.get(dst + disp).ok_or_else(mal)?;
+                }
+            }
+            flags <<= 1;
+        }
+    }
+    Ok(buf)
+}
+
+/// Comprime con BLZ dejando sin comprimir al menos los `crudo_min` primeros
+/// bytes (el ARM9 necesita sus primeros 0x4000 bytes tal cual).
+pub fn blz_comprimir(d: &[u8], crudo_min: usize) -> Vec<u8> {
+    let n = d.len();
+    // Se trabaja con los datos al revés: así es un LZ normal hacia delante
+    let r: Vec<u8> = d.iter().rev().copied().collect();
+    let max_u = n.saturating_sub(crudo_min);
+    // Fichas: (salida producida, bytes comprimidos) acumulados
+    let mut flujo: Vec<u8> = Vec::with_capacity(n);
+    let mut fichas: Vec<(usize, usize)> = Vec::new(); // (u, c) tras cada ficha
+    let mut cabeza: Vec<i32> = vec![-1; 1 << 16];
+    let mut previo: Vec<i32> = vec![-1; n];
+    let clave = |i: usize| ((r[i] as usize) << 8 ^ (r[i + 1] as usize) << 4 ^ r[i + 2] as usize) & 0xFFFF;
+    let insertar = |i: usize, cabeza: &mut Vec<i32>, previo: &mut Vec<i32>| {
+        if i + 2 < n {
+            let k = clave(i);
+            previo[i] = cabeza[k];
+            cabeza[k] = i as i32;
+        }
+    };
+    let mut i = 0usize;
+    let mut pos_flag = 0usize;
+    let mut bit = 8;
+    while i < max_u {
+        if bit == 8 {
+            pos_flag = flujo.len();
+            flujo.push(0);
+            bit = 0;
+        }
+        // Mejor coincidencia a distancia 3..=0x1002, longitud 3..=18
+        let mut mejor_l = 0usize;
+        let mut mejor_d = 0usize;
+        if i + 3 <= max_u {
+            let mut c = cabeza[clave(i)];
+            let mut intentos = 0;
+            while c >= 0 && intentos < 256 {
+                let j = c as usize;
+                let dist = i - j;
+                if dist > 0x1002 {
+                    break;
+                }
+                if dist >= 3 {
+                    let mut l = 0;
+                    while l < 18 && i + l < max_u && r[j + l] == r[i + l] {
+                        l += 1;
+                    }
+                    if l > mejor_l {
+                        mejor_l = l;
+                        mejor_d = dist;
+                        if l == 18 {
+                            break;
+                        }
+                    }
+                }
+                c = previo[j];
+                intentos += 1;
+            }
+        }
+        if mejor_l >= 3 {
+            let v = ((mejor_l - 3) << 12) | (mejor_d - 3);
+            flujo[pos_flag] |= 0x80 >> bit;
+            flujo.push((v >> 8) as u8);
+            flujo.push(v as u8);
+            for k in 0..mejor_l {
+                insertar(i + k, &mut cabeza, &mut previo);
+            }
+            i += mejor_l;
+        } else {
+            flujo.push(r[i]);
+            insertar(i, &mut cabeza, &mut previo);
+            i += 1;
+        }
+        bit += 1;
+        fichas.push((i, flujo.len()));
+    }
+    // Hasta qué ficha comprimir: que ahorre y que al descomprimir en el sitio
+    // la salida nunca pise lo que queda por leer
+    let mut mejor_t = 0usize;
+    let mut min_dif: isize = 0; // mín. de (c_j - u_j) sobre las fichas previas
+    for (t, &(u, c)) in fichas.iter().enumerate() {
+        let dif = c as isize - u as isize;
+        if dif <= min_dif && u > c {
+            mejor_t = t + 1;
+        }
+        min_dif = min_dif.min(dif);
+    }
+    if mejor_t == 0 {
+        return d.to_vec();
+    }
+    let (u, c) = fichas[mejor_t - 1];
+    let crudo = n - u;
+    let mut out = d[..crudo].to_vec();
+    out.extend(flujo[..c].iter().rev());
+    let mut pad = 0;
+    while (out.len() + pad) % 4 != 0 {
+        pad += 1;
+    }
+    out.extend(std::iter::repeat_n(0xFF, pad));
+    let hlen = 8 + pad;
+    let clen = c + hlen;
+    out.extend_from_slice(&(((hlen as u32) << 24) | clen as u32).to_le_bytes());
+    let total = out.len() + 4;
+    out.extend_from_slice(&((n - total) as u32).to_le_bytes());
+    out
+}
+
+/// Descomprime LZ77 de la DS (tipos 0x10 y 0x11), como los gráficos.
+pub fn lz_descomprimir(d: &[u8]) -> Option<Vec<u8>> {
+    if d.len() < 4 || !(d[0] == 0x10 || d[0] == 0x11) {
+        return None;
+    }
+    let tipo = d[0];
+    let mut tam = (u32le(d, 0) >> 8) as usize;
+    let mut p = 4;
+    if tam == 0 {
+        tam = u32le(d, 4) as usize;
+        p = 8;
+    }
+    let mut out: Vec<u8> = Vec::with_capacity(tam);
+    while out.len() < tam {
+        let flags = *d.get(p)?;
+        p += 1;
+        for b in 0..8 {
+            if out.len() >= tam {
+                break;
+            }
+            if flags & (0x80 >> b) == 0 {
+                out.push(*d.get(p)?);
+                p += 1;
+                continue;
+            }
+            let (n, disp) = if tipo == 0x10 {
+                let (a, c) = (*d.get(p)? as usize, *d.get(p + 1)? as usize);
+                p += 2;
+                ((a >> 4) + 3, ((a & 0xF) << 8 | c) + 1)
+            } else {
+                let a = *d.get(p)? as usize;
+                match a >> 4 {
+                    0 => {
+                        let (b1, b2) = (*d.get(p + 1)? as usize, *d.get(p + 2)? as usize);
+                        p += 3;
+                        (((a & 0xF) << 4 | b1 >> 4) + 0x11, ((b1 & 0xF) << 8 | b2) + 1)
+                    }
+                    1 => {
+                        let (b1, b2, b3) = (*d.get(p + 1)? as usize, *d.get(p + 2)? as usize, *d.get(p + 3)? as usize);
+                        p += 4;
+                        (((a & 0xF) << 12 | b1 << 4 | b2 >> 4) + 0x111, ((b2 & 0xF) << 8 | b3) + 1)
+                    }
+                    _ => {
+                        let b1 = *d.get(p + 1)? as usize;
+                        p += 2;
+                        ((a >> 4) + 1, ((a & 0xF) << 8 | b1) + 1)
+                    }
+                }
+            };
+            for _ in 0..n {
+                let x = *out.get(out.len().checked_sub(disp)?)?;
+                out.push(x);
+            }
+        }
+    }
+    out.truncate(tam);
+    Some(out)
 }
 
 // ---------------------------------------------------------------------------
@@ -346,4 +661,71 @@ pub fn textos(d: &[u8]) -> Vec<String> {
         v.push(s.trim().to_string());
     }
     v
+}
+
+/// Cadenas de la primera sección de un archivo de texto, descifradas pero sin
+/// convertir (para copiarlas tal cual de un archivo a otro).
+pub fn textos_crudos(d: &[u8]) -> Option<Vec<Vec<u16>>> {
+    if d.len() < 16 || u16le(d, 0) != 1 {
+        return None;
+    }
+    let n_ent = u16le(d, 2) as usize;
+    let so = u32le(d, 12) as usize;
+    let mut v = Vec::with_capacity(n_ent);
+    for i in 0..n_ent {
+        let p = so + 4 + i * 8;
+        let eo = u32le(d, p) as usize;
+        let ln = u16le(d, p + 4) as usize;
+        let ini = so + eo;
+        if ini + ln * 2 > d.len() {
+            return None;
+        }
+        let enc: Vec<u16> = (0..ln).map(|j| u16le(d, ini + j * 2)).collect();
+        let mut dec = vec![0u16; ln];
+        if ln > 0 {
+            let mut clave = enc[ln - 1] ^ 0xFFFF;
+            for j in (0..ln).rev() {
+                dec[j] = enc[j] ^ clave;
+                clave = (clave >> 3) | (clave << 13);
+            }
+        }
+        v.push(dec);
+    }
+    Some(v)
+}
+
+/// Vuelve a montar un archivo de texto de una sección con las cadenas dadas
+/// (cada una debe acabar en 0xFFFF).
+pub fn escribir_textos(orig: &[u8], cadenas: &[Vec<u16>]) -> Vec<u8> {
+    let so = u32le(orig, 12) as usize;
+    let n = cadenas.len();
+    let mut datos: Vec<u8> = Vec::new();
+    let mut tabla: Vec<u8> = Vec::new();
+    let base = 4 + n * 8;
+    for (i, c) in cadenas.iter().enumerate() {
+        let off = base + datos.len();
+        let unk = if i < u16le(orig, 2) as usize { u16le(orig, so + 4 + i * 8 + 6) } else { 0 };
+        tabla.extend_from_slice(&(off as u32).to_le_bytes());
+        tabla.extend_from_slice(&(c.len() as u16).to_le_bytes());
+        tabla.extend_from_slice(&unk.to_le_bytes());
+        let mut clave: u16 = 0x7C89u16.wrapping_add((i as u16).wrapping_mul(0x2983));
+        for &x in c {
+            datos.extend_from_slice(&(x ^ clave).to_le_bytes());
+            clave = (clave << 3) | (clave >> 13);
+        }
+    }
+    while (4 + tabla.len() + datos.len()) % 4 != 0 {
+        datos.extend_from_slice(&[0, 0]);
+    }
+    let tam_sec = 4 + tabla.len() + datos.len();
+    let mut o = Vec::with_capacity(16 + tam_sec);
+    o.extend_from_slice(&1u16.to_le_bytes());
+    o.extend_from_slice(&(n as u16).to_le_bytes());
+    o.extend_from_slice(&(tam_sec as u32).to_le_bytes());
+    o.extend_from_slice(&u32le(orig, 8).to_le_bytes());
+    o.extend_from_slice(&16u32.to_le_bytes());
+    o.extend_from_slice(&(tam_sec as u32).to_le_bytes());
+    o.extend_from_slice(&tabla);
+    o.extend_from_slice(&datos);
+    o
 }

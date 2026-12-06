@@ -3,20 +3,26 @@
 //! (para mostrar qué juego es) y otra vez al aleatorizar, en segundo plano.
 
 use crate::widgets::*;
-use boundless::random::{aleatorizar, leer_info, Escalado, InfoRom, Juego, Modo3, ModoMovs, ModoMt, ModoSalvajes, Opciones, TRAMOS};
+use boundless::datos::Datos;
+use boundless::random::{
+    aleatorizar, leer_info, Dificultad, Escalado, InfoRom, Juego, Modo3, ModoEstaticos, ModoIniciales, ModoIntercambios, ModoMovs, ModoMt, ModoSalvajes, Opciones, POTENCIA_LIBRE, TRAMOS,
+};
 use boundless::rom::Nds;
 use boundless::{i18n::tx, tf};
-use eframe::egui::{self, vec2, CornerRadius, RichText, Stroke};
+use eframe::egui::{self, vec2, Color32, CornerRadius, RichText, Sense, Stroke};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sub {
     Pokemon,
+    Iniciales,
     Movimientos,
+    Mt,
     Entrenadores,
     Salvajes,
-    Escalado,
+    Objetos,
+    Dificultad,
 }
 
 pub struct EstadoRandom {
@@ -29,6 +35,9 @@ pub struct EstadoRandom {
     trabajo: Option<Receiver<Result<(PathBuf, PathBuf), String>>>,
     /// Último resultado: (correcto, texto)
     mensaje: Option<(bool, String)>,
+    /// Los iniciales que tocarán no se enseñan hasta jugar
+    iniciales_ocultos: bool,
+    nacional: Vec<u16>,
 }
 
 fn semilla_nueva() -> String {
@@ -47,7 +56,18 @@ impl Default for EstadoRandom {
     fn default() -> Self {
         let mut op = Opciones::default();
         op.aprendizaje = ModoMovs::MismoTipo;
-        EstadoRandom { ruta: None, info: None, op, semilla: semilla_nueva(), sub: Sub::Pokemon, carga: None, trabajo: None, mensaje: None }
+        EstadoRandom {
+            ruta: None,
+            info: None,
+            op,
+            semilla: semilla_nueva(),
+            sub: Sub::Pokemon,
+            carga: None,
+            trabajo: None,
+            mensaje: None,
+            iniciales_ocultos: true,
+            nacional: Vec::new(),
+        }
     }
 }
 
@@ -62,11 +82,12 @@ impl EstadoRandom {
             return;
         }
         let (tx_, rx) = channel();
+        let nacional = self.nacional.clone();
         std::thread::spawn(move || {
             let r = std::fs::read(&ruta)
                 .map_err(|e| tf!("No se pudo leer la ROM: {e}", "Couldn't read the ROM: {e}"))
                 .and_then(Nds::abrir)
-                .and_then(|nds| leer_info(&nds))
+                .and_then(|nds| leer_info(&nds, &nacional))
                 .map(|info| (ruta, info));
             let _ = tx_.send(r);
         });
@@ -152,7 +173,10 @@ impl EstadoRandom {
         }
     }
 
-    pub fn ui(&mut self, ui: &mut egui::Ui, nacional: &[u16]) {
+    pub fn ui(&mut self, ui: &mut egui::Ui, datos: &Datos, iconos: &mut Iconos) {
+        if self.nacional.is_empty() {
+            self.nacional = datos.nacional.clone();
+        }
         self.recibir(ui.ctx());
         ui.horizontal(|ui| {
             ui.label(RichText::new("Randomizer").size(24.0).strong());
@@ -206,7 +230,7 @@ impl EstadoRandom {
                 let listo = self.info.is_some() && !self.ocupado();
                 let r = ui.add_enabled_ui(listo, |ui| boton_color(ui, Glifo::Guardar, tx("Aleatorizar y guardar...", "Randomize and save..."), ACENTO())).inner;
                 if r.clicked() && listo {
-                    self.dialogo_guardar(nacional);
+                    self.dialogo_guardar(&datos.nacional);
                 }
                 if self.trabajo.is_some() {
                     ui.spinner();
@@ -224,23 +248,84 @@ impl EstadoRandom {
                 .color(TEXTO_SUAVE()),
             );
         });
-        ui.add_space(8.0);
-        // --- Subpestañas ---
+        ui.add_space(10.0);
+        // --- Subpestañas (como las del encabezado: la abierta se une al panel) ---
+        let primera = self.pestanas(ui);
+        // Las dificultades preajustadas fuerzan sus valores
+        aplicar_dificultad(&mut self.op);
+        let esquina = CornerRadius { nw: if primera { 0 } else { 10 }, ne: 10, sw: 10, se: 10 };
+        egui::Frame::new().fill(PANEL()).corner_radius(esquina).inner_margin(egui::Margin::same(14)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.set_min_height(ui.available_height());
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                let info = self.info.as_ref();
+                let op = &mut self.op;
+                match self.sub {
+                    Sub::Pokemon => pokemon(ui, op),
+                    Sub::Iniciales => {
+                        let semilla = semilla_num(&self.semilla);
+                        iniciales(ui, op, info, &mut self.iniciales_ocultos, semilla, datos, iconos)
+                    }
+                    Sub::Movimientos => movimientos(ui, op),
+                    Sub::Mt => mt_tutores(ui, op),
+                    Sub::Entrenadores => entrenadores(ui, op, info.map(|i| i.juego)),
+                    Sub::Salvajes => salvajes(ui, op),
+                    Sub::Objetos => objetos(ui, op, info.map(|i| i.juego)),
+                    Sub::Dificultad => dificultad(ui, op, info.map(|i| i.ases_lideres)),
+                }
+            });
+        });
+    }
+
+    /// Dibuja las subpestañas. Devuelve si la abierta es la primera (para
+    /// que la esquina del panel bajo ella quede recta).
+    fn pestanas(&mut self, ui: &mut egui::Ui) -> bool {
+        let lista = [
+            (Sub::Pokemon, "Pokémon"),
+            (Sub::Iniciales, tx("Iniciales y estáticos", "Starters & statics")),
+            (Sub::Movimientos, tx("Movimientos", "Moves")),
+            (Sub::Mt, tx("MT/MO y tutores", "TMs/HMs & tutors")),
+            (Sub::Entrenadores, tx("Entrenadores", "Trainers")),
+            (Sub::Salvajes, tx("Salvajes", "Wild Pokémon")),
+            (Sub::Objetos, tx("Objetos", "Items")),
+            (Sub::Dificultad, tx("Dificultad", "Difficulty")),
+        ];
+        let fuente = egui::FontId::proportional(13.5);
+        let anchos: Vec<f32> = lista.iter().map(|(_, t)| ui.painter().layout_no_wrap(t.to_string(), fuente.clone(), TEXTO()).size().x).collect();
+        let total: f32 = anchos.iter().sum();
+        let libre = ui.available_width() - 150.0;
+        let relleno = ((libre - total) / lista.len() as f32).clamp(12.0, 30.0);
+        let alto = 32.0;
         ui.horizontal(|ui| {
-            for (s, t) in [
-                (Sub::Pokemon, "Pokémon"),
-                (Sub::Movimientos, tx("Movimientos", "Moves")),
-                (Sub::Entrenadores, tx("Entrenadores", "Trainers")),
-                (Sub::Salvajes, tx("Salvajes", "Wild Pokémon")),
-                (Sub::Escalado, tx("Escalado de dificultad", "Difficulty scaling")),
-            ] {
-                let sel = self.sub == s;
-                let b = egui::Button::new(RichText::new(t).color(if sel { TEXTO() } else { TEXTO_SUAVE() }).strong())
-                    .fill(if sel { ACENTO_SUAVE() } else { TARJETA() })
-                    .stroke(Stroke::new(1.0, BORDE()))
-                    .corner_radius(CornerRadius::same(6));
-                if ui.add(b).clicked() {
-                    self.sub = s;
+            ui.spacing_mut().item_spacing.x = 2.0;
+            for (k, ((s, t), w)) in lista.iter().zip(&anchos).enumerate() {
+                let activa = self.sub == *s;
+                let (r, resp) = ui.allocate_exact_size(vec2(w + relleno, alto), Sense::click());
+                let p = ui.painter();
+                if activa {
+                    p.rect_filled(r, CornerRadius { nw: 9, ne: 9, sw: 0, se: 0 }, PANEL());
+                    // Esquinas curvas hacia fuera en la base, como en el encabezado
+                    let rad = 8.0;
+                    for (x, signo) in [(r.left(), -1.0f32), (r.right(), 1.0)] {
+                        if k == 0 && signo < 0.0 {
+                            continue;
+                        }
+                        let esquina = egui::Rect::from_min_size(egui::pos2(if signo < 0.0 { x - rad } else { x }, r.bottom() - rad), vec2(rad, rad));
+                        p.rect_filled(esquina, CornerRadius::ZERO, PANEL());
+                        p.circle_filled(egui::pos2(x + signo * rad, r.bottom() - rad), rad, FONDO());
+                    }
+                } else if resp.hovered() {
+                    p.rect_filled(r.shrink2(vec2(1.0, 0.0)).with_max_y(r.bottom() - 5.0), CornerRadius::same(7), TARJETA_HOVER().gamma_multiply(0.6));
+                }
+                p.text(
+                    r.center() - vec2(0.0, if activa { 0.0 } else { 2.0 }),
+                    egui::Align2::CENTER_CENTER,
+                    *t,
+                    fuente.clone(),
+                    if activa { TEXTO() } else { TEXTO_SUAVE() },
+                );
+                if resp.clicked() {
+                    self.sub = *s;
                 }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -249,22 +334,9 @@ impl EstadoRandom {
                 }
             });
         });
-        ui.add_space(6.0);
-        let juego = self.info.as_ref().map(|i| i.juego);
-        let ases = self.info.as_ref().map(|i| i.ases_lideres);
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            marco(ui, |ui| {
-                ui.set_width(ui.available_width());
-                let op = &mut self.op;
-                match self.sub {
-                    Sub::Pokemon => pokemon(ui, op),
-                    Sub::Movimientos => movimientos(ui, op),
-                    Sub::Entrenadores => entrenadores(ui, op, juego),
-                    Sub::Salvajes => salvajes(ui, op),
-                    Sub::Escalado => escalado(ui, op, ases),
-                }
-            });
-        });
+        // Sin hueco entre las pestañas y el panel
+        ui.add_space(-ui.spacing().item_spacing.y);
+        self.sub == Sub::Pokemon
     }
 }
 
@@ -275,77 +347,55 @@ fn misma_ruta(a: &Path, b: &Path) -> bool {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Piezas comunes
+// ---------------------------------------------------------------------------
+
 fn nota(ui: &mut egui::Ui, t: &str) {
-    ui.label(RichText::new(t).small().color(TEXTO_SUAVE()));
+    ui.add(egui::Label::new(RichText::new(t).small().color(TEXTO_SUAVE())).wrap());
+}
+
+/// Un bloque con título, como los recuadros de opciones agrupadas.
+fn bloque(ui: &mut egui::Ui, titulo: &str, add: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::new()
+        .fill(TARJETA())
+        .stroke(Stroke::new(1.0, BORDE()))
+        .corner_radius(CornerRadius::same(8))
+        .inner_margin(egui::Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            // Casillas y barras con más contraste sobre el fondo del bloque
+            let w = &mut ui.visuals_mut().widgets;
+            w.inactive.bg_fill = BORDE();
+            w.inactive.weak_bg_fill = BORDE();
+            w.hovered.bg_fill = TARJETA_HOVER();
+            ui.label(RichText::new(titulo).size(15.0).strong().color(ACENTO()));
+            ui.add_space(4.0);
+            add(ui);
+        });
+    ui.add_space(10.0);
+}
+
+/// Dos columnas de bloques si hay sitio; si no, uno debajo de otro.
+fn columnas(ui: &mut egui::Ui, op: &mut Opciones, izq: impl FnOnce(&mut egui::Ui, &mut Opciones), der: impl FnOnce(&mut egui::Ui, &mut Opciones)) {
+    if ui.available_width() >= 820.0 {
+        ui.columns(2, |c| {
+            let (a, b) = c.split_at_mut(1);
+            izq(&mut a[0], op);
+            der(&mut b[0], op);
+        });
+    } else {
+        izq(ui, op);
+        der(ui, op);
+    }
 }
 
 fn modo3(ui: &mut egui::Ui, v: &mut Modo3) {
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.radio_value(v, Modo3::SinCambios, tx("Sin cambios", "Unchanged"));
         ui.radio_value(v, Modo3::Mezclar, tx("Mezclar", "Shuffle"));
         ui.radio_value(v, Modo3::Aleatorio, tx("Aleatorio", "Random"));
     });
-}
-
-fn pokemon(ui: &mut egui::Ui, op: &mut Opciones) {
-    titulo_seccion(ui, tx("Estadísticas base", "Base stats"));
-    modo3(ui, &mut op.estadisticas);
-    nota(ui, tx("«Mezclar» reparte las mismas estadísticas en otro orden; «Aleatorio» las rehace con el mismo total.", "\"Shuffle\" reorders the same stats; \"Random\" rebuilds them keeping the total."));
-    ui.add_space(8.0);
-    titulo_seccion(ui, tx("Tipos", "Types"));
-    ui.horizontal(|ui| {
-        ui.radio_value(&mut op.tipos, Modo3::SinCambios, tx("Sin cambios", "Unchanged"));
-        ui.radio_value(&mut op.tipos, Modo3::Aleatorio, tx("Aleatorios", "Random"));
-    });
-    if op.tipos == Modo3::Mezclar {
-        op.tipos = Modo3::Aleatorio;
-    }
-    ui.checkbox(&mut op.tipos_seguir_evos, tx("Las evoluciones mantienen el tipo de su preevolución", "Evolutions keep their pre-evolution's type"));
-    ui.add_space(8.0);
-    titulo_seccion(ui, tx("Habilidades", "Abilities"));
-    ui.checkbox(&mut op.habilidades, tx("Habilidades aleatorias", "Random abilities"));
-    ui.add_enabled_ui(op.habilidades, |ui| {
-        ui.checkbox(&mut op.habilidades_seguir_evos, tx("Las evoluciones mantienen las habilidades", "Evolutions keep the abilities"));
-        ui.checkbox(&mut op.sin_superguarda, tx("Sin Superguarda", "No Wonder Guard"));
-    });
-    ui.add_space(8.0);
-    titulo_seccion(ui, tx("Otros", "Other"));
-    ui.horizontal(|ui| {
-        ui.label(tx("Ratio de captura mínimo", "Minimum catch rate"));
-        ui.add(egui::Slider::new(&mut op.ratio_captura_min, 0..=255));
-    });
-    nota(ui, tx("0 = sin cambios; 255 = todos se capturan igual de fácil.", "0 = unchanged; 255 = everything is as easy to catch."));
-    ui.add_space(4.0);
-    ui.label(tx("Compatibilidad con MT y MO", "TM and HM compatibility"));
-    ui.horizontal(|ui| {
-        ui.radio_value(&mut op.mt_compat, ModoMt::SinCambios, tx("Sin cambios", "Unchanged"));
-        ui.radio_value(&mut op.mt_compat, ModoMt::Aleatoria, tx("Aleatoria", "Random"));
-        ui.radio_value(&mut op.mt_compat, ModoMt::Total, tx("Todos aprenden todas", "Full compatibility"));
-    });
-}
-
-fn movimientos(ui: &mut egui::Ui, op: &mut Opciones) {
-    titulo_seccion(ui, tx("Movimientos que aprenden al subir de nivel", "Level-up moves"));
-    ui.horizontal(|ui| {
-        ui.radio_value(&mut op.aprendizaje, ModoMovs::SinCambios, tx("Sin cambios", "Unchanged"));
-        ui.radio_value(&mut op.aprendizaje, ModoMovs::MismoTipo, tx("Aleatorios, preferir su tipo", "Random, prefer own type"));
-        ui.radio_value(&mut op.aprendizaje, ModoMovs::Aleatorio, tx("Totalmente aleatorios", "Fully random"));
-    });
-    ui.add_enabled_ui(op.aprendizaje == ModoMovs::MismoTipo, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(tx("Probabilidad de que sean de su tipo (STAB)", "Chance of being its own type (STAB)"));
-            ui.add(egui::Slider::new(&mut op.prob_stab, 0..=100).suffix(" %"));
-        });
-    });
-    nota(ui, tx("Con un 60 %, más o menos 6 de cada 10 movimientos aleatorios serán de uno de los tipos del Pokémon.", "At 60%, about 6 in 10 random moves will match one of the Pokémon's types."));
-    ui.checkbox(&mut op.sin_movs_rotos, tx("Sin movimientos de daño fijo ni de KO directo (Bomba Sónica, Furia Dragón, Guillotina...)", "No fixed-damage or OHKO moves (Sonic Boom, Dragon Rage, Guillotine...)"));
-    ui.add_space(8.0);
-    titulo_seccion(ui, tx("Datos de los movimientos", "Move data"));
-    ui.checkbox(&mut op.movs_potencia, tx("Potencia aleatoria", "Random power"));
-    ui.checkbox(&mut op.movs_precision, tx("Precisión aleatoria", "Random accuracy"));
-    ui.checkbox(&mut op.movs_pp, tx("PP aleatorios", "Random PP"));
-    ui.checkbox(&mut op.movs_tipo, tx("Tipo aleatorio", "Random type"));
-    nota(ui, tx("Solo cambian los movimientos que hacen daño.", "Only damaging moves change."));
 }
 
 fn porcentaje(ui: &mut egui::Ui, texto: &str, v: &mut i32) {
@@ -355,50 +405,334 @@ fn porcentaje(ui: &mut egui::Ui, texto: &str, v: &mut i32) {
     });
 }
 
-fn entrenadores(ui: &mut egui::Ui, op: &mut Opciones, juego: Option<Juego>) {
-    titulo_seccion(ui, tx("Pokémon de los entrenadores", "Trainer Pokémon"));
-    ui.checkbox(&mut op.entrenadores, tx("Aleatorizar los Pokémon de los entrenadores", "Randomize trainer Pokémon"));
-    ui.add_enabled_ui(op.entrenadores, |ui| {
-        ui.checkbox(&mut op.entr_similar, tx("Parecidos en fuerza al original (estadísticas base ±10 %)", "Similar strength to the original (base stats ±10%)"));
-        ui.checkbox(&mut op.entr_megas, tx("Quien tenga megaevolución recibe otro Pokémon que también megaevolucione", "Trainers with a Mega Evolution get another Pokémon that can Mega Evolve"));
-        if juego == Some(Juego::Negro2) {
-            nota(ui, tx("(Negro 2 no tiene megaevoluciones: solo afecta a Boundless.)", "(Black 2 has no Mega Evolutions: only affects Boundless.)"));
-        }
+fn deslizador_u8(ui: &mut egui::Ui, texto: &str, v: &mut u8, rango: std::ops::RangeInclusive<u8>, sufijo: &str) {
+    ui.horizontal(|ui| {
+        ui.label(texto);
+        ui.add(egui::Slider::new(v, rango).suffix(sufijo));
     });
-    ui.checkbox(&mut op.entr_sin_legendarios, tx("Sin legendarios ni singulares", "No legendaries or mythicals"));
-    ui.add_space(8.0);
-    titulo_seccion(ui, tx("Combates importantes", "Important battles"));
-    nota(ui, tx("Líderes de gimnasio, rival, Alto Mando y campeón.", "Gym leaders, rival, Elite Four and champion."));
-    ui.checkbox(&mut op.entr_seis_importantes, tx("Siempre con 6 Pokémon", "Always 6 Pokémon"));
-    ui.checkbox(&mut op.entr_objetos, tx("Objetos competitivos que les convengan", "Competitive held items that suit them"));
-    nota(
+}
+
+// ---------------------------------------------------------------------------
+// Pestañas
+// ---------------------------------------------------------------------------
+
+fn pokemon(ui: &mut egui::Ui, op: &mut Opciones) {
+    columnas(
         ui,
-        tx(
-            "Baya que reduce un ataque si tiene una debilidad x4, Mineral Evolutivo si aún evoluciona, Cinta o Gafas Elección según ataque físico o especial, Vidasfera, Banda Focus, Restos, Chaleco Asalto... Sin repetir objeto en el equipo y sin quitar las megapiedras.",
-            "A resist berry for a 4x weakness, Eviolite if it can still evolve, Choice Band or Specs for physical or special attackers, Life Orb, Focus Sash, Leftovers, Assault Vest... No repeated items in a team and megastones are kept.",
-        ),
+        op,
+        |ui, op| {
+            bloque(ui, tx("Estadísticas base", "Base stats"), |ui| {
+                modo3(ui, &mut op.estadisticas);
+                nota(ui, tx("«Mezclar» reparte las mismas estadísticas en otro orden; «Aleatorio» las rehace con el mismo total.", "\"Shuffle\" reorders the same stats; \"Random\" rebuilds them keeping the total."));
+            });
+            bloque(ui, tx("Habilidades", "Abilities"), |ui| {
+                ui.checkbox(&mut op.habilidades, tx("Habilidades aleatorias", "Random abilities"));
+                ui.add_enabled_ui(op.habilidades, |ui| {
+                    ui.checkbox(&mut op.habilidades_seguir_evos, tx("Las evoluciones mantienen las habilidades", "Evolutions keep the abilities"));
+                    ui.checkbox(&mut op.sin_superguarda, tx("Sin Superguarda", "No Wonder Guard"));
+                });
+            });
+        },
+        |ui, op| {
+            bloque(ui, tx("Tipos", "Types"), |ui| {
+                ui.horizontal(|ui| {
+                    ui.radio_value(&mut op.tipos, Modo3::SinCambios, tx("Sin cambios", "Unchanged"));
+                    ui.radio_value(&mut op.tipos, Modo3::Aleatorio, tx("Aleatorios", "Random"));
+                });
+                if op.tipos == Modo3::Mezclar {
+                    op.tipos = Modo3::Aleatorio;
+                }
+                ui.add_enabled_ui(op.tipos != Modo3::SinCambios, |ui| {
+                    ui.checkbox(&mut op.tipos_seguir_evos, tx("Las evoluciones mantienen el tipo de su preevolución", "Evolutions keep their pre-evolution's type"));
+                });
+            });
+            bloque(ui, tx("Captura", "Catching"), |ui| {
+                deslizador_u8(ui, tx("Ratio de captura mínimo", "Minimum catch rate"), &mut op.ratio_captura_min, 0..=255, "");
+                nota(ui, tx("0 = sin cambios; 255 = todos se capturan igual de fácil.", "0 = unchanged; 255 = everything is as easy to catch."));
+            });
+        },
     );
-    ui.add_space(8.0);
-    titulo_seccion(ui, tx("Niveles", "Levels"));
-    porcentaje(ui, tx("Cambiar niveles de los entrenadores", "Change trainer levels"), &mut op.entr_nivel_pct);
+}
+
+fn nombre_especie(info: Option<&InfoRom>, e: u16) -> String {
+    info.and_then(|i| i.nombres_especies.get(e as usize).cloned()).unwrap_or_else(|| format!("#{e}"))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn iniciales(ui: &mut egui::Ui, op: &mut Opciones, info: Option<&InfoRom>, ocultos: &mut bool, semilla: u64, datos: &Datos, iconos: &mut Iconos) {
+    columnas(
+        ui,
+        op,
+        |ui, op| {
+            bloque(ui, tx("Pokémon iniciales", "Starter Pokémon"), |ui| {
+                ui.radio_value(&mut op.iniciales, ModoIniciales::SinCambios, tx("Sin cambios", "Unchanged"));
+                ui.radio_value(&mut op.iniciales, ModoIniciales::Personalizados, tx("Elegidos a mano", "Custom"));
+                ui.radio_value(&mut op.iniciales, ModoIniciales::Aleatorios, tx("Aleatorios", "Random"));
+                ui.radio_value(&mut op.iniciales, ModoIniciales::DosEvoluciones, tx("Aleatorios, básicos que evolucionan dos veces", "Random basic Pokémon with 2 evolutions"));
+                if op.iniciales == ModoIniciales::Personalizados {
+                    ui.add_space(4.0);
+                    match info {
+                        Some(inf) => {
+                            let n = inf.n_especies;
+                            let nombres = &inf.nombres_especies;
+                            let incluir = |i: usize| i >= 1 && i <= n && nombres.get(i).is_some_and(|s| !s.is_empty() && !s.starts_with('-'));
+                            for k in 0..3 {
+                                ui.horizontal(|ui| {
+                                    ui.label(tf!("Inicial {}", "Starter {}", k + 1));
+                                    combo_busqueda(ui, ("inicial_pers", k), &mut op.iniciales_pers[k], nombres, 200.0, &incluir);
+                                });
+                            }
+                        }
+                        None => nota(ui, tx("Abre una ROM para elegir las especies.", "Open a ROM to pick the species.")),
+                    }
+                }
+                ui.add_space(6.0);
+                ui.checkbox(ocultos, tx("Ocultos (no enseñar qué iniciales tocarán)", "Hidden (don't show which starters you'll get)"));
+                if !*ocultos {
+                    match info.and_then(|i| i.elegir_iniciales(op, semilla)) {
+                        Some(v) => {
+                            ui.horizontal(|ui| {
+                                for e in v {
+                                    ui.vertical(|ui| {
+                                        ui.set_width(96.0);
+                                        let (r, _) = ui.allocate_exact_size(vec2(72.0, 72.0), Sense::hover());
+                                        ui.painter().rect_filled(r, CornerRadius::same(8), PANEL());
+                                        if let Some(t) = iconos.textura(ui.ctx(), datos, e, 0) {
+                                            ui.painter().image(t.id(), r.shrink(4.0), egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+                                        }
+                                        ui.label(RichText::new(nombre_especie(info, e)).strong());
+                                    });
+                                }
+                            });
+                            nota(ui, tx("Cambian con la semilla y con las opciones de iniciales y de dificultad.", "They change with the seed and with the starter and difficulty options."));
+                        }
+                        None if info.is_none() => nota(ui, tx("Abre una ROM para ver los iniciales.", "Open a ROM to see the starters.")),
+                        None => nota(ui, tx("No se encontraron los iniciales en esta ROM.", "The starters weren't found in this ROM.")),
+                    }
+                }
+                if info.is_some_and(|i| i.juego == Juego::Boundless) {
+                    nota(ui, tx("En Boundless, si el inicial es de la 6.ª generación o posterior, en la pantalla de elección se sigue viendo la imagen del original.", "In Boundless, starters from generation 6 onwards keep the original picture on the selection screen."));
+                }
+            });
+        },
+        |ui, op| {
+            bloque(ui, tx("Pokémon estáticos", "Static Pokémon"), |ui| {
+                nota(ui, tx("Legendarios y Pokémon que se regalan o aparecen en el mapa (Zorua, los dragones, los golems...).", "Legendaries and gift or overworld Pokémon (Zorua, the dragons, the golems...)."));
+                ui.radio_value(&mut op.estaticos, ModoEstaticos::SinCambios, tx("Sin cambios", "Unchanged"));
+                ui.radio_value(&mut op.estaticos, ModoEstaticos::LegPorLeg, tx("Legendario por legendario y normal por normal", "Swap legendaries & standards"));
+                ui.radio_value(&mut op.estaticos, ModoEstaticos::Aleatorio, tx("Totalmente aleatorios", "Completely random"));
+                ui.radio_value(&mut op.estaticos, ModoEstaticos::Similar, tx("Aleatorios de fuerza parecida", "Random, similar strength"));
+                ui.add_enabled_ui(op.estaticos != ModoEstaticos::SinCambios, |ui| {
+                    porcentaje(ui, tx("Cambiar su nivel", "Change their level"), &mut op.est_nivel_pct);
+                });
+            });
+            bloque(ui, tx("Intercambios en el juego", "In-game trades"), |ui| {
+                ui.radio_value(&mut op.intercambios, ModoIntercambios::SinCambios, tx("Sin cambios", "Unchanged"));
+                ui.radio_value(&mut op.intercambios, ModoIntercambios::SoloDados, tx("Aleatorizar solo el que te dan", "Randomize given Pokémon only"));
+                ui.radio_value(&mut op.intercambios, ModoIntercambios::Ambos, tx("Aleatorizar el que te dan y el que piden", "Randomize both requested and given"));
+                ui.add_enabled_ui(op.intercambios != ModoIntercambios::SinCambios, |ui| {
+                    ui.checkbox(&mut op.inter_ivs, tx("IV aleatorios", "Random IVs"));
+                    ui.checkbox(&mut op.inter_objetos, tx("Objeto aleatorio", "Random held item"));
+                });
+                nota(ui, tx("Los diálogos del intercambio siguen nombrando a los Pokémon originales.", "Trade dialogue still names the original Pokémon."));
+            });
+        },
+    );
+}
+
+fn movimientos(ui: &mut egui::Ui, op: &mut Opciones) {
+    columnas(
+        ui,
+        op,
+        |ui, op| {
+            bloque(ui, tx("Movimientos que aprenden al subir de nivel", "Level-up moves"), |ui| {
+                ui.radio_value(&mut op.aprendizaje, ModoMovs::SinCambios, tx("Sin cambios", "Unchanged"));
+                ui.radio_value(&mut op.aprendizaje, ModoMovs::MismoTipo, tx("Aleatorios, preferir su tipo", "Random, prefer own type"));
+                ui.radio_value(&mut op.aprendizaje, ModoMovs::Aleatorio, tx("Totalmente aleatorios", "Fully random"));
+                ui.add_enabled_ui(op.aprendizaje == ModoMovs::MismoTipo, |ui| {
+                    deslizador_u8(ui, tx("Probabilidad de que sean de su tipo (STAB)", "Chance of being its own type (STAB)"), &mut op.prob_stab, 0..=100, " %");
+                    nota(ui, tx("Con un 60 %, más o menos 6 de cada 10 movimientos aleatorios serán de uno de los tipos del Pokémon.", "At 60%, about 6 in 10 random moves will match one of the Pokémon's types."));
+                });
+                ui.add_space(4.0);
+                ui.checkbox(&mut op.sin_movs_rotos, tx("Sin movimientos de daño fijo ni de KO directo (Bomba Sónica, Furia Dragón, Guillotina...)", "No fixed-damage or OHKO moves (Sonic Boom, Dragon Rage, Guillotine...)"));
+            });
+            bloque(ui, tx("Ataques que hacen daño", "Damaging moves"), |ui| {
+                deslizador_u8(ui, tx("Mínimo entre los 4 que conoce", "Minimum among the 4 it knows"), &mut op.movs_dano_min, 0..=4, "");
+                nota(
+                    ui,
+                    tx(
+                        "A cualquier nivel, los 4 últimos movimientos aprendidos tendrán al menos este número de ataques que hacen daño, así ningún Pokémon (tuyo, salvaje o de un entrenador) se queda solo con movimientos de estado. 0 = sin garantía.",
+                        "At any level, the last 4 moves learned will include at least this many damaging moves, so no Pokémon (yours, wild or a trainer's) ends up with only status moves. 0 = no guarantee.",
+                    ),
+                );
+            });
+        },
+        |ui, op| {
+            bloque(ui, tx("Datos de los movimientos", "Move data"), |ui| {
+                ui.checkbox(&mut op.movs_potencia, tx("Potencia aleatoria", "Random power"));
+                ui.checkbox(&mut op.movs_precision, tx("Precisión aleatoria", "Random accuracy"));
+                ui.checkbox(&mut op.movs_pp, tx("PP aleatorios", "Random PP"));
+                ui.checkbox(&mut op.movs_tipo, tx("Tipo aleatorio", "Random type"));
+                nota(ui, tx("Solo cambian los movimientos que hacen daño.", "Only damaging moves change."));
+            });
+            bloque(ui, tx("Potencia según las medallas", "Power by badges"), |ui| {
+                nota(ui, tx("La potencia máxima de los ataques que se aprenden en cada tramo de medallas se ajusta en la pestaña «Dificultad».", "The max power of moves learned in each badge stage is set in the \"Difficulty\" tab."));
+            });
+        },
+    );
+}
+
+fn compat(ui: &mut egui::Ui, v: &mut ModoMt, sanidad: &mut bool, evos: &mut bool, id: &str) {
+    ui.push_id(id, |ui| {
+        ui.radio_value(v, ModoMt::SinCambios, tx("Sin cambios", "Unchanged"));
+        ui.radio_value(v, ModoMt::PorTipo, tx("Aleatoria, preferir su tipo", "Random (prefer same type)"));
+        ui.radio_value(v, ModoMt::Aleatoria, tx("Totalmente aleatoria", "Random (completely)"));
+        ui.radio_value(v, ModoMt::Total, tx("Todos pueden aprenderlos todos", "Full compatibility"));
+        ui.add_enabled_ui(matches!(*v, ModoMt::PorTipo | ModoMt::Aleatoria), |ui| {
+            ui.checkbox(sanidad, tx("Si lo aprende por nivel, también puede aprenderlo así", "Learnable if it learns it by level-up"));
+            ui.checkbox(evos, tx("Las evoluciones siguen a su preevolución", "Follow evolutions"));
+        });
+    });
+}
+
+fn mt_tutores(ui: &mut egui::Ui, op: &mut Opciones) {
+    columnas(
+        ui,
+        op,
+        |ui, op| {
+            bloque(ui, tx("Movimientos de las MT", "TM moves"), |ui| {
+                ui.checkbox(&mut op.mt_movs, tx("Movimientos aleatorios en las MT", "Random TM moves"));
+                ui.add_enabled_ui(op.mt_movs, |ui| {
+                    ui.checkbox(&mut op.mt_mantener_campo, tx("Mantener las MT de movimientos de campo (Destello, Excavar...)", "Keep field move TMs (Flash, Dig...)"));
+                    deslizador_u8(ui, tx("Mínimo que hacen daño", "Force good damaging moves"), &mut op.mt_pct_dano, 0..=100, " %");
+                    ui.checkbox(&mut op.mt_sin_rotos, tx("Sin movimientos que rompen el juego", "No game-breaking moves"));
+                });
+                nota(ui, tx("Las MO no cambian. La descripción de cada MT se actualiza con la de su movimiento nuevo.", "HMs don't change. Each TM's description is updated to its new move's."));
+            });
+            bloque(ui, tx("Compatibilidad con MT", "TM compatibility"), |ui| {
+                compat(ui, &mut op.mt_compat, &mut op.mt_compat_sanidad, &mut op.mt_compat_evos, "compat_mt");
+                ui.add_space(4.0);
+                ui.checkbox(&mut op.mo_total, tx("Todos pueden aprender todas las MO", "Full HM compatibility"));
+            });
+        },
+        |ui, op| {
+            bloque(ui, tx("Movimientos de los tutores", "Move tutor moves"), |ui| {
+                ui.checkbox(&mut op.tutor_movs, tx("Movimientos aleatorios en los tutores", "Random move tutor moves"));
+                ui.add_enabled_ui(op.tutor_movs, |ui| {
+                    ui.checkbox(&mut op.tutor_mantener_campo, tx("Mantener los movimientos de campo", "Keep field move tutors"));
+                    deslizador_u8(ui, tx("Mínimo que hacen daño", "Force good damaging moves"), &mut op.tutor_pct_dano, 0..=100, " %");
+                    ui.checkbox(&mut op.tutor_sin_rotos, tx("Sin movimientos que rompen el juego", "No game-breaking moves"));
+                });
+            });
+            bloque(ui, tx("Compatibilidad con tutores", "Move tutor compatibility"), |ui| {
+                compat(ui, &mut op.tutor_compat, &mut op.tutor_compat_sanidad, &mut op.tutor_compat_evos, "compat_tutor");
+            });
+        },
+    );
+}
+
+fn entrenadores(ui: &mut egui::Ui, op: &mut Opciones, juego: Option<Juego>) {
+    columnas(
+        ui,
+        op,
+        |ui, op| {
+            bloque(ui, tx("Pokémon de los entrenadores", "Trainer Pokémon"), |ui| {
+                ui.checkbox(&mut op.entrenadores, tx("Aleatorizar los Pokémon de los entrenadores", "Randomize trainer Pokémon"));
+                ui.add_enabled_ui(op.entrenadores, |ui| {
+                    ui.checkbox(&mut op.entr_similar, tx("Parecidos en fuerza al original (estadísticas base ±10 %)", "Similar strength to the original (base stats ±10%)"));
+                    ui.checkbox(&mut op.entr_megas, tx("Quien tenga megaevolución recibe otro Pokémon que también megaevolucione", "Trainers with a Mega Evolution get another Pokémon that can Mega Evolve"));
+                    if juego == Some(Juego::Negro2) {
+                        nota(ui, tx("(Negro 2 no tiene megaevoluciones: solo afecta a Boundless.)", "(Black 2 has no Mega Evolutions: only affects Boundless.)"));
+                    }
+                    ui.checkbox(&mut op.entr_sin_legendarios, tx("Sin legendarios ni singulares", "No legendaries or mythicals"));
+                });
+            });
+            bloque(ui, tx("Niveles", "Levels"), |ui| {
+                porcentaje(ui, tx("Cambiar niveles de los entrenadores", "Change trainer levels"), &mut op.entr_nivel_pct);
+                nota(ui, tx("La dificultad «Difícil» lo pone en +10 %.", "\"Hard\" difficulty sets it to +10%."));
+            });
+        },
+        |ui, op| {
+            bloque(ui, tx("Combates importantes", "Important battles"), |ui| {
+                nota(ui, tx("Líderes de gimnasio, rival, Alto Mando y campeón.", "Gym leaders, rival, Elite Four and champion."));
+                ui.checkbox(&mut op.entr_seis_importantes, tx("Siempre con 6 Pokémon", "Always 6 Pokémon"));
+                ui.checkbox(&mut op.entr_objetos, tx("Objetos competitivos que les convengan", "Competitive held items that suit them"));
+                nota(
+                    ui,
+                    tx(
+                        "Baya que reduce un ataque si tiene una debilidad x4, Mineral Evolutivo si aún evoluciona, Cinta o Gafas Elección según ataque físico o especial, Vidasfera, Banda Focus, Restos, Chaleco Asalto... Sin repetir objeto en el equipo y sin quitar las megapiedras.",
+                        "A resist berry for a 4x weakness, Eviolite if it can still evolve, Choice Band or Specs for physical or special attackers, Life Orb, Focus Sash, Leftovers, Assault Vest... No repeated items in a team and megastones are kept.",
+                    ),
+                );
+            });
+        },
+    );
 }
 
 fn salvajes(ui: &mut egui::Ui, op: &mut Opciones) {
-    titulo_seccion(ui, tx("Pokémon salvajes", "Wild Pokémon"));
-    ui.radio_value(&mut op.salvajes, ModoSalvajes::SinCambios, tx("Sin cambios", "Unchanged"));
-    ui.radio_value(&mut op.salvajes, ModoSalvajes::Aleatorio, tx("Totalmente aleatorios", "Fully random"));
-    ui.radio_value(&mut op.salvajes, ModoSalvajes::UnoAUnoZona, tx("Cada especie cambia por otra dentro de cada zona", "Each species is swapped for another within each area"));
-    ui.radio_value(&mut op.salvajes, ModoSalvajes::UnoAUnoGlobal, tx("Cada especie cambia por la misma en todo el juego", "Each species is swapped for the same one everywhere"));
-    ui.add_enabled_ui(op.salvajes != ModoSalvajes::SinCambios, |ui| {
-        ui.checkbox(&mut op.salv_similar, tx("Parecidos en fuerza al original (estadísticas base ±10 %)", "Similar strength to the original (base stats ±10%)"));
-        ui.checkbox(&mut op.salv_sin_legendarios, tx("Sin legendarios ni singulares en las rutas", "No legendaries or mythicals in the wild"));
-    });
-    if op.salvajes == ModoSalvajes::UnoAUnoGlobal {
-        nota(ui, tx("En este modo no se aplica el escalado de dificultad a los salvajes.", "Difficulty scaling doesn't apply to wild Pokémon in this mode."));
-    }
-    ui.add_space(8.0);
-    titulo_seccion(ui, tx("Niveles", "Levels"));
-    porcentaje(ui, tx("Cambiar niveles de los salvajes", "Change wild levels"), &mut op.salv_nivel_pct);
+    columnas(
+        ui,
+        op,
+        |ui, op| {
+            bloque(ui, tx("Pokémon salvajes", "Wild Pokémon"), |ui| {
+                ui.radio_value(&mut op.salvajes, ModoSalvajes::SinCambios, tx("Sin cambios", "Unchanged"));
+                ui.radio_value(&mut op.salvajes, ModoSalvajes::Aleatorio, tx("Totalmente aleatorios", "Fully random"));
+                ui.radio_value(&mut op.salvajes, ModoSalvajes::UnoAUnoZona, tx("Cada especie cambia por otra dentro de cada zona", "Each species is swapped for another within each area"));
+                ui.radio_value(&mut op.salvajes, ModoSalvajes::UnoAUnoGlobal, tx("Cada especie cambia por la misma en todo el juego", "Each species is swapped for the same one everywhere"));
+                if op.salvajes == ModoSalvajes::UnoAUnoGlobal {
+                    nota(ui, tx("En este modo no se aplica el escalado de dificultad a los salvajes.", "Difficulty scaling doesn't apply to wild Pokémon in this mode."));
+                }
+            });
+        },
+        |ui, op| {
+            bloque(ui, tx("Restricciones", "Restrictions"), |ui| {
+                ui.add_enabled_ui(op.salvajes != ModoSalvajes::SinCambios, |ui| {
+                    ui.checkbox(&mut op.salv_similar, tx("Parecidos en fuerza al original (estadísticas base ±10 %)", "Similar strength to the original (base stats ±10%)"));
+                    ui.checkbox(&mut op.salv_sin_legendarios, tx("Sin legendarios ni singulares en las rutas", "No legendaries or mythicals in the wild"));
+                });
+            });
+            bloque(ui, tx("Niveles", "Levels"), |ui| {
+                porcentaje(ui, tx("Cambiar niveles de los salvajes", "Change wild levels"), &mut op.salv_nivel_pct);
+            });
+        },
+    );
+}
+
+fn objetos(ui: &mut egui::Ui, op: &mut Opciones, juego: Option<Juego>) {
+    columnas(
+        ui,
+        op,
+        |ui, op| {
+            bloque(ui, tx("Objetos del suelo", "Field items"), |ui| {
+                nota(ui, tx("Los objetos que se ven en el mapa y los ocultos (los que encuentras con el Zahorí).", "Visible items on the map and hidden ones (found with the Dowsing MCHN)."));
+                modo3(ui, &mut op.objetos_suelo);
+                ui.add_enabled_ui(op.objetos_suelo != Modo3::SinCambios, |ui| {
+                    ui.checkbox(&mut op.obj_sin_malos, tx("Sin objetos inútiles (Parches, Fósiles, Abonos...)", "No bad items (Shards, Fossils, Mulch...)"));
+                });
+                ui.checkbox(&mut op.obj_mezclar_mt, tx("Mezclar las MT entre ellas (siguen siendo MT)", "Shuffle TMs among themselves (they stay TMs)"));
+                ui.add_enabled_ui(op.objetos_suelo != Modo3::SinCambios && juego != Some(Juego::Negro2), |ui| {
+                    ui.checkbox(&mut op.obj_megapiedras, tx("También pueden salir megapiedras", "Megastones can appear too"));
+                    ui.add_enabled_ui(op.obj_megapiedras && op.objetos_suelo == Modo3::Aleatorio, |ui| {
+                        deslizador_u8(ui, tx("Probabilidad de megapiedra", "Megastone chance"), &mut op.obj_mega_pct, 1..=100, " %");
+                    });
+                });
+                nota(
+                    ui,
+                    tx(
+                        "Con «Aleatorio», cada objeto del suelo tiene esa probabilidad de ser una megapiedra (con un 3 %, unas 15 de los 527 objetos que cambian) y las megapiedras originales se quedan donde estaban; con «Mezclar», las megapiedras entran en la mezcla. Solo en Boundless (Negro 2 no tiene megapiedras).",
+                        "With \"Random\", each field item has that chance of being a megastone (at 3%, about 15 of the 527 items that change) and the original megastones stay where they were; with \"Shuffle\", megastones join the shuffle. Boundless only (Black 2 has no megastones).",
+                    ),
+                );
+                nota(ui, tx("El Orbe Pase y los objetos clave no cambian.", "The Pass Orb and key items don't change."));
+            });
+        },
+        |ui, op| {
+            bloque(ui, tx("Objetos de los Pokémon salvajes", "Wild Pokémon held items"), |ui| {
+                ui.checkbox(&mut op.objetos_salvajes, tx("Objetos aleatorios", "Random held items"));
+                nota(ui, tx("Solo en las especies que ya llevaban algún objeto.", "Only on species that already held an item."));
+            });
+        },
+    );
 }
 
 fn nombre_tramo(t: usize) -> String {
@@ -413,102 +747,132 @@ fn nombre_tramo(t: usize) -> String {
 /// Nivel extra de los entrenadores en el modo difícil
 const NIVEL_DIFICIL: i32 = 10;
 
-fn escalado(ui: &mut egui::Ui, op: &mut Opciones, ases: Option<[u8; 8]>) {
-    ui.horizontal(|ui| {
-        ui.label(RichText::new(tx("Dificultad", "Difficulty")).strong());
-        let normal = op.escalado == Escalado::default() && op.entr_nivel_pct == 0;
-        let dificil = op.escalado == Escalado::dificil() && op.entr_nivel_pct == NIVEL_DIFICIL;
-        if ui.selectable_label(normal, tx("Normal", "Normal")).clicked() {
-            op.escalado = Escalado::default();
-            op.entr_nivel_pct = 0;
-        }
-        if ui.selectable_label(dificil, tx("Difícil", "Hard")).clicked() {
-            op.escalado = Escalado::dificil();
-            op.entr_nivel_pct = NIVEL_DIFICIL;
-        }
-        if !normal && !dificil {
-            ui.label(RichText::new(tx("(personalizada)", "(custom)")).color(TEXTO_SUAVE()));
-        }
-    });
-    nota(
-        ui,
-        tx(
-            "Difícil: Pokémon más fuertes desde antes, solo evoluciones finales desde la 4.ª medalla, ataques de hasta 70 de potencia antes del 1.er líder y entrenadores un 10 % más altos de nivel. Todo se puede ajustar después.",
-            "Hard: stronger Pokémon earlier, fully evolved only from the 4th badge, moves up to 70 power before the 1st leader and trainers 10% higher level. Everything can be tweaked afterwards.",
-        ),
-    );
-    ui.add_space(6.0);
-    let esc = &mut op.escalado;
-    ui.checkbox(&mut esc.activo, RichText::new(tx("Escalado de dificultad según las medallas", "Difficulty scaling by badges")).strong());
-    nota(
-        ui,
-        tx(
-            "Cada combate y cada hueco de Pokémon salvaje se sitúa en un tramo según su nivel, comparado con el del Pokémon más fuerte de cada líder. En cada tramo solo salen Pokémon cuya suma de estadísticas base esté entre el mínimo y el máximo.",
-            "Each battle and wild slot is placed in a stage by its level, compared to each leader's strongest Pokémon. In each stage only Pokémon whose base stat total is between the minimum and maximum appear.",
-        ),
-    );
-    ui.add_enabled_ui(esc.activo, |ui| {
+/// Con «Normal» y «Difícil» los valores del escalado son los del preajuste.
+fn aplicar_dificultad(op: &mut Opciones) {
+    match op.dificultad {
+        Dificultad::Normal => op.escalado.tomar_valores(&Escalado::default()),
+        Dificultad::Dificil => op.escalado.tomar_valores(&Escalado::dificil()),
+        Dificultad::Personalizada => {}
+    }
+}
+
+fn dificultad(ui: &mut egui::Ui, op: &mut Opciones, ases: Option<[u8; 8]>) {
+    bloque(ui, tx("Dificultad", "Difficulty"), |ui| {
         ui.horizontal(|ui| {
-            ui.checkbox(&mut esc.a_salvajes, tx("Aplicar a los salvajes", "Apply to wild Pokémon"));
-            ui.checkbox(&mut esc.a_entrenadores, tx("Aplicar a los entrenadores", "Apply to trainers"));
-        });
-        ui.add_space(6.0);
-        egui::Grid::new("tabla_tramos").striped(true).spacing(vec2(18.0, 4.0)).show(ui, |ui| {
-            ui.label(RichText::new(tx("Tramo", "Stage")).strong());
-            ui.label(RichText::new(tx("Hasta nivel", "Up to level")).strong());
-            ui.label(RichText::new(tx("Estadísticas mín.", "Min. stats")).strong());
-            ui.label(RichText::new(tx("Estadísticas máx.", "Max. stats")).strong());
-            ui.end_row();
-            for t in 0..TRAMOS {
-                ui.label(nombre_tramo(t));
-                let hasta = match ases {
-                    Some(a) if t < 8 && a[t] > 0 => a[t].to_string(),
-                    Some(_) if t == 8 => "100".into(),
-                    _ => "-".into(),
-                };
-                ui.label(RichText::new(hasta).color(TEXTO_SUAVE()));
-                ui.add(egui::DragValue::new(&mut esc.ebs_min[t]).range(0..=999).speed(5));
-                ui.add(egui::DragValue::new(&mut esc.ebs_max[t]).range(0..=999).speed(5));
-                if esc.ebs_min[t] > esc.ebs_max[t] {
-                    esc.ebs_min[t] = esc.ebs_max[t];
+            let antes = op.dificultad;
+            ui.radio_value(&mut op.dificultad, Dificultad::Normal, tx("Normal", "Normal"));
+            ui.radio_value(&mut op.dificultad, Dificultad::Dificil, tx("Difícil", "Hard"));
+            ui.radio_value(&mut op.dificultad, Dificultad::Personalizada, tx("Personalizada", "Custom"));
+            if antes != op.dificultad {
+                match op.dificultad {
+                    Dificultad::Normal => op.entr_nivel_pct = 0,
+                    Dificultad::Dificil => op.entr_nivel_pct = NIVEL_DIFICIL,
+                    Dificultad::Personalizada => {}
                 }
-                ui.end_row();
+                aplicar_dificultad(op);
             }
         });
-        nota(ui, tx("Referencias: Fletchinder 382, Caterpie 195, Metapod 205, Lucario 525, Garchomp 600. 999 = sin límite.", "Reference: Fletchinder 382, Caterpie 195, Metapod 205, Lucario 525, Garchomp 600. 999 = no limit."));
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            ui.label(tx("Solo evoluciones finales desde", "Fully evolved only from"));
-            let mut v = esc.final_desde.min(TRAMOS);
-            egui::ComboBox::from_id_salt("final_desde")
-                .selected_text(if v >= TRAMOS { tx("Nunca", "Never").to_string() } else { nombre_tramo(v) })
-                .show_ui(ui, |ui| {
+        nota(
+            ui,
+            match op.dificultad {
+                Dificultad::Normal => tx(
+                    "Normal: ataques de hasta 60 de potencia hasta la 2.ª medalla, que luego suben poco a poco; solo evoluciones finales desde la 5.ª medalla.",
+                    "Normal: moves up to 60 power until the 2nd badge, then rising bit by bit; fully evolved only from the 5th badge.",
+                ),
+                Dificultad::Dificil => tx(
+                    "Difícil: Pokémon más fuertes desde antes, solo evoluciones finales desde la 4.ª medalla, ataques algo más potentes al principio y entrenadores un 10 % más altos de nivel.",
+                    "Hard: stronger Pokémon earlier, fully evolved only from the 4th badge, slightly stronger moves early on and trainers 10% higher level.",
+                ),
+                Dificultad::Personalizada => tx("Personalizada: todos los valores de abajo se pueden cambiar.", "Custom: every value below can be changed."),
+            },
+        );
+    });
+    let editable = op.dificultad == Dificultad::Personalizada;
+    let esc = &mut op.escalado;
+    bloque(ui, tx("Escalado según las medallas", "Scaling by badges"), |ui| {
+        ui.checkbox(&mut esc.activo, RichText::new(tx("Escalado de dificultad según las medallas", "Difficulty scaling by badges")).strong());
+        nota(
+            ui,
+            tx(
+                "Cada combate, hueco de Pokémon salvaje y movimiento aprendido se sitúa en un tramo según su nivel, comparado con el del Pokémon más fuerte de cada líder. En cada tramo solo salen Pokémon cuya suma de estadísticas base esté entre el mínimo y el máximo, y los ataques que se aprenden no pasan de la potencia máxima.",
+                "Each battle, wild slot and learned move is placed in a stage by its level, compared to each leader's strongest Pokémon. In each stage only Pokémon whose base stat total is between the minimum and maximum appear, and learned moves don't go over the max power.",
+            ),
+        );
+        ui.add_enabled_ui(esc.activo, |ui| {
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut esc.a_salvajes, tx("Aplicar a los salvajes", "Apply to wild Pokémon"));
+                ui.checkbox(&mut esc.a_entrenadores, tx("Aplicar a los entrenadores", "Apply to trainers"));
+            });
+            ui.add_space(6.0);
+            if !editable {
+                nota(ui, tx("Elige «Personalizada» para cambiar la tabla.", "Choose \"Custom\" to change the table."));
+            }
+            ui.add_enabled_ui(editable, |ui| {
+                egui::Grid::new("tabla_tramos").striped(true).spacing(vec2(18.0, 4.0)).show(ui, |ui| {
+                    ui.label(RichText::new(tx("Tramo", "Stage")).strong());
+                    ui.label(RichText::new(tx("Hasta nivel", "Up to level")).strong());
+                    ui.label(RichText::new(tx("Estadísticas mín.", "Min. stats")).strong());
+                    ui.label(RichText::new(tx("Estadísticas máx.", "Max. stats")).strong());
+                    ui.label(RichText::new(tx("Potencia máx. de ataques", "Max. move power")).strong());
+                    ui.end_row();
                     for t in 0..TRAMOS {
-                        ui.selectable_value(&mut v, t, nombre_tramo(t));
+                        ui.label(nombre_tramo(t));
+                        let hasta = match ases {
+                            Some(a) if t < 8 && a[t] > 0 => a[t].to_string(),
+                            Some(_) if t == 8 => "100".into(),
+                            _ => "-".into(),
+                        };
+                        ui.label(RichText::new(hasta).color(TEXTO_SUAVE()));
+                        ui.add(egui::DragValue::new(&mut esc.ebs_min[t]).range(0..=999).speed(5));
+                        ui.add(egui::DragValue::new(&mut esc.ebs_max[t]).range(0..=999).speed(5));
+                        if esc.ebs_min[t] > esc.ebs_max[t] {
+                            esc.ebs_min[t] = esc.ebs_max[t];
+                        }
+                        ui.horizontal(|ui| {
+                            let mut libre = esc.potencia[t] >= POTENCIA_LIBRE;
+                            if libre {
+                                ui.add_enabled_ui(false, |ui| ui.add_sized([44.0, 20.0], egui::DragValue::new(&mut 0u8).custom_formatter(|_, _| "-".into())));
+                            } else {
+                                ui.add_sized([44.0, 20.0], egui::DragValue::new(&mut esc.potencia[t]).range(10..=250).speed(1));
+                            }
+                            if ui.checkbox(&mut libre, tx("sin límite", "no limit")).changed() {
+                                esc.potencia[t] = if libre {
+                                    POTENCIA_LIBRE
+                                } else {
+                                    // Lo mismo que el tramo anterior (o 60)
+                                    (0..t).rev().map(|k| esc.potencia[k]).find(|&p| p < POTENCIA_LIBRE).unwrap_or(60)
+                                };
+                            }
+                        });
+                        ui.end_row();
                     }
-                    ui.selectable_value(&mut v, TRAMOS, tx("Nunca", "Never"));
                 });
-            esc.final_desde = v;
-        });
-        ui.horizontal(|ui| {
-            ui.label(tx("Potencia máxima de los movimientos", "Max move power"));
-            ui.add(egui::DragValue::new(&mut esc.potencia_max).range(10..=250).speed(1));
-            ui.label(tx("hasta vencer al líder", "until beating leader"));
-            let mut v = esc.potencia_hasta.min(8);
-            egui::ComboBox::from_id_salt("potencia_hasta")
-                .selected_text(if v == 0 { tx("(desactivado)", "(off)").to_string() } else { format!("{v}") })
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut v, 0, tx("(desactivado)", "(off)"));
-                    for l in 1..=8 {
-                        ui.selectable_value(&mut v, l, l.to_string());
+                nota(ui, tx("Referencias: Caterpie 195, Metapod 205, Fletchinder 382, Lucario 525, Garchomp 600. 999 = sin límite.", "Reference: Caterpie 195, Metapod 205, Fletchinder 382, Lucario 525, Garchomp 600. 999 = no limit."));
+                nota(ui, tx("Potencia: Pistola Agua 40, Placaje 50, Mordisco 60, Rayo 90, Hidrobomba 110.", "Power: Water Gun 40, Tackle 50, Bite 60, Thunderbolt 90, Hydro Pump 110."));
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.label(tx("Solo evoluciones finales desde", "Fully evolved only from"));
+                    let mut v = esc.final_desde.min(TRAMOS);
+                    egui::ComboBox::from_id_salt("final_desde")
+                        .selected_text(if v >= TRAMOS { tx("Nunca", "Never").to_string() } else { nombre_tramo(v) })
+                        .show_ui(ui, |ui| {
+                            for t in 0..TRAMOS {
+                                ui.selectable_value(&mut v, t, nombre_tramo(t));
+                            }
+                            ui.selectable_value(&mut v, TRAMOS, tx("Nunca", "Never"));
+                        });
+                    esc.final_desde = v;
+                });
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui.button(tx("Copiar valores de Normal", "Copy Normal values")).clicked() {
+                        esc.tomar_valores(&Escalado::default());
+                    }
+                    if ui.button(tx("Copiar valores de Difícil", "Copy Hard values")).clicked() {
+                        esc.tomar_valores(&Escalado::dificil());
                     }
                 });
-            esc.potencia_hasta = v;
+            });
         });
-        nota(ui, tx("Afecta a los movimientos que se aprenden hasta el nivel del as de ese líder.", "Affects moves learned up to the level of that leader's ace."));
-        ui.add_space(6.0);
-        if ui.button(tx("Valores por defecto del escalado", "Default scaling values")).clicked() {
-            *esc = Escalado::default();
-        }
     });
 }

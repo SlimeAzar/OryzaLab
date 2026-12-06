@@ -44,11 +44,22 @@ Abre (o arrastra) una ROM de **Pokémon Negro 2** o **Boundless Black 2**, en
 español o en inglés: los datos se leen del propio juego. Se guarda una ROM nueva
 (`<nombre> (Random).nds`) y un `.txt` con los cambios; la original no se toca.
 
-- **Pokémon**: estadísticas base, tipos, habilidades, ratio de captura y
-  compatibilidad con MT/MO.
+- **Pokémon**: estadísticas base, tipos, habilidades y ratio de captura.
+- **Iniciales, estáticos e intercambios**: iniciales elegidos a mano,
+  aleatorios o básicos que evolucionan dos veces (lo que sale por defecto) (con la opción de verlos antes de
+  jugar desmarcando *Ocultos*); legendarios y Pokémon de regalo o del mapa
+  aleatorios (legendario por legendario, totalmente aleatorios o de fuerza
+  parecida) con cambio de nivel; intercambios con el Pokémon dado (o los dos)
+  aleatorio, IV y objeto aleatorios.
 - **Movimientos**: movimientos aleatorios con probabilidad configurable de que
-  sean de su tipo (STAB), sin movimientos de daño fijo ni KO directo, y potencia,
-  precisión, PP y tipo aleatorios.
+  sean de su tipo (STAB), sin movimientos de daño fijo ni KO directo, un mínimo
+  configurable de ataques que hacen daño entre los 4 que conoce cada Pokémon, y
+  potencia, precisión, PP y tipo aleatorios.
+- **MT/MO y tutores**: movimientos aleatorios en las MT y en los tutores
+  (manteniendo los de campo, con un porcentaje mínimo de ataques de daño y sin
+  movimientos que rompen el juego) y compatibilidad sin cambios, aleatoria
+  prefiriendo su tipo, totalmente aleatoria o total; también todas las MO para
+  todos.
 - **Entrenadores**: Pokémon aleatorios sin legendarios, 6 Pokémon para líderes,
   rival, Alto Mando y campeón, objetos competitivos opcionales que convienen a
   cada Pokémon (baya contra su debilidad x4, Cinta o Gafas Elección según ataque
@@ -56,16 +67,23 @@ español o en inglés: los datos se leen del propio juego. Se guarda una ROM nue
   quien megaevoluciona recibe otro Pokémon que también megaevolucione.
 - **Salvajes**: totalmente aleatorios o cambiando cada especie por otra, sin
   legendarios en las rutas.
-- **Escalado de dificultad** según las medallas, editable: suma de estadísticas
-  base mínima y máxima por tramo, solo evoluciones finales a partir de un tramo y
-  potencia máxima de los movimientos hasta cierto líder.
+- **Objetos**: objetos del suelo (visibles y ocultos) mezclados o aleatorios,
+  sin objetos inútiles, MT mezcladas entre ellas y objetos aleatorios en los
+  Pokémon salvajes. En Boundless también pueden salir megapiedras en el suelo,
+  con la probabilidad que elijas. Los objetos clave no cambian.
+- **Dificultad**: *Normal*, *Difícil* o *Personalizada*. Según las medallas
+  limita la suma de estadísticas base (mínima y máxima) por tramo, desde qué
+  tramo solo salen evoluciones finales y la potencia máxima de los ataques que se
+  aprenden (por defecto, hasta 60 hasta la 2.ª medalla y luego sube poco a poco).
+  Solo la personalizada se puede editar.
 - Con la misma **semilla** y opciones sale la misma ROM.
 
 ## Qué hace
 
 - **Ventana propia**: barra superior integrada con el logo, las pestañas
   *Editor*, *Randomizer* y *Ayuda* (cómo funciona la aplicación),
-  el botón de modo claro/oscuro y los de minimizar, maximizar y cerrar. Se mueve
+  el globo terráqueo para elegir idioma, el botón de modo claro/oscuro y los de
+  minimizar, maximizar y cerrar. Se mueve
   arrastrando la barra y doble clic la maximiza.
 - **Abrir y guardar** el `.sav` de 1 MB sin corromperlo: recalcula el
   CRC de cada bloque cambiado y el de la tabla de sumas, respeta el cifrado de los
@@ -114,8 +132,9 @@ español o en inglés: los datos se leen del propio juego. Se guarda una ROM nue
   el equipo o la caja actual. Usa los nombres oficiales completos en inglés
   (sacados de PokéAPI). La forma no se exporta, porque Showdown la escribe en el
   nombre («Wooper-Paldea») y el juego solo guarda su número.
-- **Opciones**: nombres en español o inglés (también cambian los iconos de tipo)
-  y tema oscuro o claro. Se recuerdan, junto con la lupa, en
+- **Idioma y tema**: el globo terráqueo de la barra superior cambia toda la
+  aplicación a español o inglés (también los iconos de tipo); al lado está el
+  tema oscuro o claro. Se recuerdan, junto con la lupa, en
   `%APPDATA%\OryzaLab\config.txt`.
 - **Aviso al salir** con cambios sin guardar: *Guardar* (en el archivo abierto, con
   copia `.bak`), *No guardar* o *Cancelar*. También avisa si el editor tiene

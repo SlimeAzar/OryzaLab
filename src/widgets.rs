@@ -246,6 +246,7 @@ pub enum Glifo {
     Mochila,
     Sol,
     Luna,
+    Planeta,
     Minimizar,
     Maximizar,
     Restaurar,
@@ -353,6 +354,18 @@ pub fn pintar_glifo(p: &egui::Painter, rect: Rect, g: Glifo, color: Color32) {
             // Media luna: círculo con otro "mordisco" del color de fondo
             p.circle_filled(c, s * 0.62, color);
             p.circle_filled(c + vec2(s * 0.32, -s * 0.24), s * 0.52, FONDO());
+        }
+        Glifo::Planeta => {
+            // Globo terráqueo: círculo, ecuador, paralelos y un meridiano
+            let st = Stroke::new(1.3, color);
+            let r = s * 0.8;
+            p.circle_stroke(c, r, st);
+            p.line_segment([c + vec2(-r, 0.0), c + vec2(r, 0.0)], st);
+            for y in [-0.5f32, 0.5] {
+                let w = r * (1.0 - y * y).sqrt();
+                p.line_segment([c + vec2(-w * 0.92, y * r), c + vec2(w * 0.92, y * r)], st);
+            }
+            p.add(egui::Shape::ellipse_stroke(c, vec2(r * 0.42, r), st));
         }
         Glifo::Minimizar => {
             p.line_segment([c + vec2(-s * 0.55, 0.0), c + vec2(s * 0.55, 0.0)], Stroke::new(1.2, color));

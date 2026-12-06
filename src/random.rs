@@ -78,11 +78,47 @@ pub enum ModoMovs {
 pub enum ModoMt {
     SinCambios,
     Aleatoria,
+    /// Más probable si el movimiento es de su tipo (90 %), Normal (50 %), otro (25 %)
+    PorTipo,
     Total,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ModoIniciales {
+    SinCambios,
+    Personalizados,
+    Aleatorios,
+    /// Básicos que evolucionan dos veces
+    DosEvoluciones,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ModoEstaticos {
+    SinCambios,
+    /// Legendario por legendario y normal por normal
+    LegPorLeg,
+    Aleatorio,
+    Similar,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ModoIntercambios {
+    SinCambios,
+    SoloDados,
+    Ambos,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Dificultad {
+    Normal,
+    Dificil,
+    Personalizada,
 }
 
 /// Tramos: 0 = antes de la 1.ª medalla ... 8 = Liga Pokémon y después.
 pub const TRAMOS: usize = 9;
+/// Valor de `Escalado::potencia` que significa «sin límite».
+pub const POTENCIA_LIBRE: u8 = 255;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Escalado {
@@ -93,14 +129,23 @@ pub struct Escalado {
     pub ebs_min: [u16; TRAMOS],
     /// Desde este tramo solo salen Pokémon que ya no evolucionan
     pub final_desde: usize,
-    /// Potencia máxima de los movimientos antes del tramo `potencia_hasta`
-    pub potencia_max: u8,
-    pub potencia_hasta: usize,
+    /// Potencia máxima de los movimientos que se aprenden en cada tramo
+    /// (por nivel). `POTENCIA_LIBRE` = sin límite.
+    pub potencia: [u8; TRAMOS],
     pub a_salvajes: bool,
     pub a_entrenadores: bool,
 }
 
 impl Escalado {
+    /// Copia los valores de un preajuste (tabla, evoluciones finales y potencia)
+    /// sin tocar si está activo ni a qué se aplica.
+    pub fn tomar_valores(&mut self, otro: &Escalado) {
+        self.ebs_max = otro.ebs_max;
+        self.ebs_min = otro.ebs_min;
+        self.final_desde = otro.final_desde;
+        self.potencia = otro.potencia;
+    }
+
     /// Preajuste difícil: Pokémon más fuertes antes, evoluciones finales desde
     /// la 4.ª medalla y ataques algo más potentes al principio.
     pub fn dificil() -> Self {
@@ -108,8 +153,7 @@ impl Escalado {
             ebs_max: [430, 470, 510, 560, 600, 650, 999, 999, 999],
             ebs_min: [0, 0, 300, 360, 400, 440, 470, 490, 500],
             final_desde: 4,
-            potencia_max: 70,
-            potencia_hasta: 1,
+            potencia: [70, 80, 90, 100, 120, POTENCIA_LIBRE, POTENCIA_LIBRE, POTENCIA_LIBRE, POTENCIA_LIBRE],
             ..Escalado::default()
         }
     }
@@ -122,8 +166,7 @@ impl Default for Escalado {
             ebs_max: [390, 430, 470, 510, 550, 590, 640, 700, 999],
             ebs_min: [0, 0, 0, 0, 330, 380, 420, 450, 480],
             final_desde: 5,
-            potencia_max: 60,
-            potencia_hasta: 2,
+            potencia: [60, 60, 75, 90, 100, 120, POTENCIA_LIBRE, POTENCIA_LIBRE, POTENCIA_LIBRE],
             a_salvajes: true,
             a_entrenadores: true,
         }
@@ -150,7 +193,41 @@ pub struct Opciones {
     /// Pokémon (STAB) con el modo «mismo tipo»
     pub prob_stab: u8,
     pub sin_movs_rotos: bool,
+    /// Mínimo de ataques que hacen daño entre los 4 que conoce un Pokémon a
+    /// cualquier nivel (0 = sin garantía)
+    pub movs_dano_min: u8,
     pub mt_compat: ModoMt,
+    // MT y tutores
+    pub mt_movs: bool,
+    /// Las MT con movimientos de campo (Destello, Excavar...) no cambian
+    pub mt_mantener_campo: bool,
+    /// Porcentaje mínimo de MT (y tutores) que hacen daño
+    pub mt_pct_dano: u8,
+    pub mt_sin_rotos: bool,
+    /// Si aprende el movimiento de una MT por nivel, también por MT
+    pub mt_compat_sanidad: bool,
+    /// Las evoluciones aprenden las mismas MT que su preevolución
+    pub mt_compat_evos: bool,
+    /// Todos aprenden todas las MO
+    pub mo_total: bool,
+    pub tutor_movs: bool,
+    pub tutor_mantener_campo: bool,
+    pub tutor_pct_dano: u8,
+    pub tutor_sin_rotos: bool,
+    pub tutor_compat: ModoMt,
+    pub tutor_compat_sanidad: bool,
+    pub tutor_compat_evos: bool,
+    // Objetos
+    pub objetos_suelo: Modo3,
+    pub obj_sin_malos: bool,
+    /// Las MT del suelo se mezclan entre ellas (siguen siendo MT)
+    pub obj_mezclar_mt: bool,
+    /// También pueden salir megapiedras en los objetos del suelo (Boundless)
+    pub obj_megapiedras: bool,
+    /// Probabilidad (0-100) de que cada objeto aleatorio del suelo sea una megapiedra
+    pub obj_mega_pct: u8,
+    /// Objetos que llevan los Pokémon salvajes
+    pub objetos_salvajes: bool,
     // Entrenadores
     pub entrenadores: bool,
     pub entr_similar: bool,
@@ -168,6 +245,16 @@ pub struct Opciones {
     pub salv_nivel_pct: i32,
     // Escalado
     pub escalado: Escalado,
+    // Iniciales, estáticos e intercambios
+    pub iniciales: ModoIniciales,
+    /// Especies elegidas a mano (índice interno de la especie)
+    pub iniciales_pers: [u16; 3],
+    pub estaticos: ModoEstaticos,
+    pub est_nivel_pct: i32,
+    pub intercambios: ModoIntercambios,
+    pub inter_ivs: bool,
+    pub inter_objetos: bool,
+    pub dificultad: Dificultad,
 }
 
 impl Default for Opciones {
@@ -187,7 +274,28 @@ impl Default for Opciones {
             aprendizaje: ModoMovs::SinCambios,
             prob_stab: 60,
             sin_movs_rotos: true,
+            movs_dano_min: 1,
             mt_compat: ModoMt::SinCambios,
+            mt_movs: false,
+            mt_mantener_campo: true,
+            mt_pct_dano: 40,
+            mt_sin_rotos: true,
+            mt_compat_sanidad: true,
+            mt_compat_evos: true,
+            mo_total: false,
+            tutor_movs: false,
+            tutor_mantener_campo: true,
+            tutor_pct_dano: 40,
+            tutor_sin_rotos: true,
+            tutor_compat: ModoMt::SinCambios,
+            tutor_compat_sanidad: true,
+            tutor_compat_evos: true,
+            objetos_suelo: Modo3::SinCambios,
+            obj_sin_malos: true,
+            obj_mezclar_mt: false,
+            obj_megapiedras: false,
+            obj_mega_pct: 3,
+            objetos_salvajes: false,
             entrenadores: true,
             entr_similar: false,
             entr_sin_legendarios: true,
@@ -200,6 +308,14 @@ impl Default for Opciones {
             salv_sin_legendarios: true,
             salv_nivel_pct: 0,
             escalado: Escalado::default(),
+            iniciales: ModoIniciales::DosEvoluciones,
+            iniciales_pers: [495, 498, 501],
+            estaticos: ModoEstaticos::SinCambios,
+            est_nivel_pct: 0,
+            intercambios: ModoIntercambios::SinCambios,
+            inter_ivs: false,
+            inter_objetos: false,
+            dificultad: Dificultad::Normal,
         }
     }
 }
@@ -225,6 +341,15 @@ pub struct InfoRom {
     pub zonas: usize,
     /// Nivel del Pokémon más fuerte de cada líder (1.º a 8.º)
     pub ases_lideres: [u8; 8],
+    /// Nombres de las especies (para elegir iniciales a mano)
+    pub nombres_especies: Vec<String>,
+    pub n_especies: usize,
+    /// Iniciales originales (Snivy, Tepig y Oshawott en la ROM sin cambios)
+    pub iniciales_orig: Option<[u16; 3]>,
+    /// Especies elegibles (para calcular los iniciales sin leer la ROM)
+    pool: Vec<Esp>,
+    /// Especies básicas que evolucionan dos veces
+    basicos_dos: Vec<u16>,
 }
 
 impl InfoRom {
@@ -267,6 +392,49 @@ const LEGENDARIOS: &[u16] = &[
 /// Movimientos que rompen el principio de la partida (daño fijo, KO directo).
 const MOVS_ROTOS: &[u16] = &[49, 82, 12, 32, 90, 329, 149, 162];
 const SUPERGUARDA: u16 = 25;
+/// Movimientos de campo (no se cambian las MT que los tienen si se pide)
+const MOVS_CAMPO: &[u16] = &[15, 19, 57, 70, 127, 291, 148, 91, 100, 230, 249];
+/// Entradas de la tabla de MT del ARM9: MT01-92, MO01-06, MT93-95
+const MT_TOTAL: usize = 101;
+const TUTORES: usize = 60;
+
+/// Busca la tabla de tutores del overlay 36: 60 entradas de 12 bytes
+/// (movimiento, 0, coste en PB, orden en la lista).
+fn buscar_tutores(ovl: &[u8], n_movs: usize) -> Option<usize> {
+    let ok = |o: usize| -> bool {
+        let m = u16le(ovl, o) as usize;
+        m > 0 && m < n_movs && u16le(ovl, o + 2) == 0 && u32::from_le_bytes(ovl[o + 4..o + 8].try_into().unwrap()) <= 64 && u32::from_le_bytes(ovl[o + 8..o + 12].try_into().unwrap()) <= 20
+    };
+    let mut res = None;
+    let mut o = 0;
+    while o + TUTORES * 12 <= ovl.len() {
+        if (0..TUTORES).all(|k| ok(o + k * 12)) && (o < 12 || !ok(o - 12)) {
+            if res.is_some() {
+                return None; // ambiguo
+            }
+            res = Some(o);
+            o += TUTORES * 12;
+            continue;
+        }
+        o += 4;
+    }
+    res
+}
+
+/// Byte y bit de la compatibilidad con el tutor `x` (orden de la tabla) en
+/// los datos de la especie: el orden de los bits no es el de la tabla.
+fn bit_tutor(x: usize) -> Option<(usize, u8)> {
+    const EN_TABLA: [usize; 4] = [13, 15, 15, 17];
+    const EN_PERSONAL_A_TABLA: [usize; 4] = [1, 3, 0, 2];
+    let mut g = 0;
+    let mut i = x;
+    while g < 4 && i >= EN_TABLA[g] {
+        i -= EN_TABLA[g];
+        g += 1;
+    }
+    let mt = EN_PERSONAL_A_TABLA.iter().position(|&v| v == g)?;
+    Some((0x3C + mt * 4 + i / 8, (i % 8) as u8))
+}
 const FORCEJEO: u16 = 165;
 
 pub fn detectar(nds: &Nds) -> Result<(Juego, bool), String> {
@@ -299,6 +467,11 @@ struct Datos5 {
     trd: Narc,
     trp: Narc,
     enc: Narc,
+    obj_datos: Narc,
+    scripts: Narc,
+    txt: Narc,
+    scripts_cambiados: bool,
+    txt_cambiado: bool,
     n_habilidades: usize,
     n_tipos: u8,
 }
@@ -306,8 +479,8 @@ struct Datos5 {
 impl Datos5 {
     fn leer(nds: &Nds) -> Result<Datos5, String> {
         let (juego, _) = detectar(nds)?;
-        let txt = Narc::leer(nds.archivo("a/0/0/2")?)?;
-        let t = |i: usize| txt.archivos.get(i).map(|d| textos(d)).unwrap_or_default();
+        let txt0 = Narc::leer(nds.archivo("a/0/0/2")?)?;
+        let t = |i: usize| txt0.archivos.get(i).map(|d| textos(d)).unwrap_or_default();
         let n_tipos = match juego {
             Juego::Negro2 => 17,
             Juego::Boundless => 18,
@@ -325,6 +498,11 @@ impl Datos5 {
             trd: Narc::leer(nds.archivo("a/0/9/1")?)?,
             trp: Narc::leer(nds.archivo("a/0/9/2")?)?,
             enc: Narc::leer(nds.archivo("a/1/2/7")?)?,
+            obj_datos: Narc::leer(nds.archivo("a/0/2/4")?)?,
+            scripts: Narc::leer(nds.archivo("a/0/5/6")?)?,
+            txt: Narc::leer(nds.archivo("a/0/0/2")?)?,
+            scripts_cambiados: false,
+            txt_cambiado: false,
             n_tipos,
         })
     }
@@ -336,6 +514,12 @@ impl Datos5 {
         nds.reemplazar("a/0/9/1", &self.trd.escribir())?;
         nds.reemplazar("a/0/9/2", &self.trp.escribir())?;
         nds.reemplazar("a/1/2/7", &self.enc.escribir())?;
+        if self.scripts_cambiados {
+            nds.reemplazar("a/0/5/6", &self.scripts.escribir())?;
+        }
+        if self.txt_cambiado {
+            nds.reemplazar("a/0/0/2", &self.txt.escribir())?;
+        }
         Ok(())
     }
 }
@@ -355,9 +539,38 @@ fn equipo(trd: &[u8], trp: &[u8]) -> Vec<(usize, u16, u16)> {
     (0..n).filter(|j| (j + 1) * tam <= trp.len()).map(|j| (j * tam, u16le(trp, j * tam + 2), u16le(trp, j * tam + 4))).collect()
 }
 
-pub fn leer_info(nds: &Nds) -> Result<InfoRom, String> {
+pub fn leer_info(nds: &Nds, nacional: &[u16]) -> Result<InfoRom, String> {
     let (juego, espanol) = detectar(nds)?;
     let d = Datos5::leer(nds)?;
+    let n_especies = num_especies(&d);
+    let (hijos, padre) = evoluciones(&d, n_especies);
+    let dex = |i: usize| -> u16 {
+        match d.juego {
+            Juego::Negro2 => i as u16,
+            Juego::Boundless => nacional.get(i).copied().unwrap_or(0),
+        }
+    };
+    let mut pool = Vec::new();
+    let mut basicos_dos = Vec::new();
+    for i in 1..=n_especies {
+        let p = &d.personal.archivos[i];
+        let valida = p.len() >= 0x2C && ebs(p) > 0 && dex(i) > 0 && !d.especies_n.get(i).map(|n| n.is_empty() || n.starts_with('-')).unwrap_or(true);
+        if !valida {
+            continue;
+        }
+        let legendario = LEGENDARIOS.contains(&dex(i));
+        pool.push(Esp { idx: i as u16, ebs: ebs(p), legendario, final_: hijos[i].is_empty() });
+        if !legendario && padre[i].is_none() && hijos[i].iter().any(|&h| !hijos[h as usize].is_empty()) {
+            basicos_dos.push(i as u16);
+        }
+    }
+    let pos: Vec<_> = INICIALES.iter().map(|e| localizar(&d.scripts, e).0).collect();
+    let iniciales_orig = if pos.len() == 3 && pos.iter().all(|p| !p.is_empty() && p.iter().all(|x| x.is_some())) {
+        let v: Vec<u16> = pos.iter().map(|p| { let (f, o) = p[0].unwrap(); u16le(&d.scripts.archivos[f], o) }).collect();
+        Some([v[0], v[1], v[2]])
+    } else {
+        None
+    };
     let mut ases = [0u8; 8];
     for (i, l) in LIDERES.iter().enumerate() {
         let (a, b) = (d.trd.archivos.get(l[0]), d.trp.archivos.get(l[0]));
@@ -374,10 +587,76 @@ pub fn leer_info(nds: &Nds) -> Result<InfoRom, String> {
         entrenadores: d.trd.archivos.len(),
         zonas: d.enc.archivos.len(),
         ases_lideres: ases,
+        n_especies,
+        nombres_especies: d.especies_n.clone(),
+        iniciales_orig,
+        pool,
+        basicos_dos,
     })
 }
 
-#[derive(Clone)]
+fn num_especies(d: &Datos5) -> usize {
+    let n_pers = d.personal.archivos.len();
+    match d.juego {
+        Juego::Negro2 => 649.min(d.especies_n.len().saturating_sub(1)).min(n_pers.saturating_sub(1)),
+        Juego::Boundless => d.especies_n.len().saturating_sub(1).min(n_pers.saturating_sub(1)),
+    }
+}
+
+/// Evoluciones: en qué evoluciona cada especie y de cuál viene.
+fn evoluciones(d: &Datos5, n_especies: usize) -> (Vec<Vec<u16>>, Vec<Option<u16>>) {
+    let n_pers = d.personal.archivos.len();
+    let mut hijos: Vec<Vec<u16>> = vec![Vec::new(); n_pers];
+    let mut padre: Vec<Option<u16>> = vec![None; n_pers];
+    for i in 1..=n_especies {
+        if let Some(e) = d.evol.archivos.get(i) {
+            for k in 0..7 {
+                if k * 6 + 6 > e.len() {
+                    break;
+                }
+                let destino = u16le(e, k * 6 + 4) as usize;
+                if destino > 0 && destino <= n_especies && destino != i {
+                    hijos[i].push(destino as u16);
+                    if padre[destino].is_none() {
+                        padre[destino] = Some(i as u16);
+                    }
+                }
+            }
+        }
+    }
+    (hijos, padre)
+}
+
+impl InfoRom {
+    /// Los 3 iniciales que saldrán con estas opciones y esta semilla. Usa un
+    /// azar propio de la semilla, así se pueden enseñar antes de aleatorizar.
+    pub fn elegir_iniciales(&self, op: &Opciones, semilla: u64) -> Option<[u16; 3]> {
+        let orig = self.iniciales_orig?;
+        let valido = |e: u16| e > 0 && (e as usize) <= self.n_especies;
+        let mut az = Azar::new(semilla ^ 0x5EED_1A1C_1A1E_0003);
+        let por_idx: HashMap<u16, usize> = self.pool.iter().enumerate().map(|(k, e)| (e.idx, k)).collect();
+        let ctx = Contexto { pool: self.pool.clone(), por_idx, op };
+        let mut r = orig;
+        for k in 0..3 {
+            let mut e = orig[k];
+            for _ in 0..50 {
+                e = match op.iniciales {
+                    ModoIniciales::SinCambios => orig[k],
+                    ModoIniciales::Personalizados => op.iniciales_pers[k],
+                    ModoIniciales::DosEvoluciones => az.de(&self.basicos_dos).copied().unwrap_or(orig[k]),
+                    ModoIniciales::Aleatorios => ctx.elegir(&mut az, orig[k], 0, false, true, op.escalado.activo),
+                };
+                if matches!(op.iniciales, ModoIniciales::SinCambios | ModoIniciales::Personalizados) || !r[..k].contains(&e) {
+                    break;
+                }
+            }
+            r[k] = if valido(e) { e } else { orig[k] };
+        }
+        Some(r)
+    }
+}
+
+#[derive(Clone, Debug)]
 struct Esp {
     idx: u16,
     ebs: u16,
@@ -450,6 +729,105 @@ impl Contexto<'_> {
         }
         az.de(&self.pool).map(|e| e.idx).unwrap_or(orig)
     }
+}
+
+
+// ---------------------------------------------------------------------------
+// Pokémon estáticos e iniciales (en los scripts a/0/5/6)
+// ---------------------------------------------------------------------------
+// Posiciones de Negro 2 (USA) con los 6 bytes de antes y la especie: en otras
+// versiones o en Boundless los scripts se mueven, así que cada dato se busca
+// por ese contexto dentro del mismo script. Nivel y forma: (índice de la
+// especie de referencia, distancia en bytes).
+struct Estatico {
+    nombre: &'static str,
+    especie: &'static [(usize, usize, [u8; 8])],
+    nivel: &'static [(usize, isize)],
+    forma: &'static [(usize, isize)],
+}
+
+#[rustfmt::skip]
+const ESTATICOS: &[Estatico] = &[
+    Estatico { nombre: "Cobalion", especie: &[(662, 0x1DE, [0x71, 0x01, 0x00, 0x00, 0xAB, 0x00, 0x7E, 0x02]), (662, 0x240, [0x00, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x7E, 0x02]), (740, 0xCD, [0x00, 0x00, 0x65, 0x00, 0xAB, 0x00, 0x7E, 0x02]), (740, 0xFC, [0x47, 0x05, 0x74, 0x00, 0xAB, 0x00, 0x7E, 0x02]), (740, 0x12C, [0x23, 0x80, 0x01, 0x00, 0x74, 0x01, 0x7E, 0x02]), (740, 0x14C, [0x24, 0x80, 0x01, 0x00, 0x74, 0x01, 0x7E, 0x02])], nivel: &[(4, 2), (5, 2)], forma: &[] },
+    Estatico { nombre: "Virizion", especie: &[(730, 0x13A, [0x03, 0x00, 0x08, 0x00, 0xAB, 0x00, 0x80, 0x02]), (730, 0x15F, [0x47, 0x05, 0x74, 0x00, 0xAB, 0x00, 0x80, 0x02]), (730, 0x19B, [0x23, 0x80, 0x01, 0x00, 0x74, 0x01, 0x80, 0x02]), (730, 0x1BB, [0x24, 0x80, 0x01, 0x00, 0x74, 0x01, 0x80, 0x02])], nivel: &[(2, 2), (3, 2)], forma: &[] },
+    Estatico { nombre: "Terrakion", especie: &[(948, 0x45D, [0x47, 0x05, 0x74, 0x00, 0xAB, 0x00, 0x7F, 0x02]), (948, 0x48D, [0x23, 0x80, 0x01, 0x00, 0x74, 0x01, 0x7F, 0x02]), (948, 0x4AD, [0x24, 0x80, 0x01, 0x00, 0x74, 0x01, 0x7F, 0x02])], nivel: &[(1, 2), (2, 2)], forma: &[] },
+    Estatico { nombre: "Reshiram", especie: &[(426, 0x38A, [0x19, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x83, 0x02]), (426, 0x39B, [0x4B, 0x00, 0x39, 0x00, 0x74, 0x01, 0x83, 0x02]), (556, 0x367, [0x00, 0x08, 0x00, 0x01, 0xAB, 0x00, 0x83, 0x02]), (556, 0x568, [0x11, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x83, 0x02]), (556, 0x5E6, [0x19, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x83, 0x02]), (556, 0x6E1, [0x18, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x83, 0x02]), (1208, 0x3A4, [0x11, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x83, 0x02]), (1208, 0xA6A, [0x00, 0x34, 0x00, 0x01, 0xAB, 0x00, 0x83, 0x02]), (1208, 0x717, [0x00, 0x22, 0x00, 0x02, 0xAB, 0x00, 0x83, 0x02])], nivel: &[(1, 2)], forma: &[] },
+    Estatico { nombre: "Zekrom", especie: &[(426, 0x36B, [0x1F, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x84, 0x02]), (426, 0x37C, [0x4B, 0x00, 0x39, 0x00, 0x74, 0x01, 0x84, 0x02]), (556, 0x350, [0x00, 0x07, 0x00, 0x01, 0xAB, 0x00, 0x84, 0x02]), (556, 0x551, [0x17, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x84, 0x02]), (556, 0x5C7, [0x1F, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x84, 0x02]), (556, 0x6C3, [0x1E, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x84, 0x02]), (1208, 0x38D, [0x17, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x84, 0x02]), (1208, 0xA53, [0x00, 0x33, 0x00, 0x01, 0xAB, 0x00, 0x84, 0x02]), (1208, 0x706, [0x00, 0x21, 0x00, 0x02, 0xAB, 0x00, 0x84, 0x02])], nivel: &[(1, 2)], forma: &[] },
+    Estatico { nombre: "Kyurem", especie: &[(1112, 0x133, [0x03, 0x00, 0x0C, 0x00, 0xAB, 0x00, 0x86, 0x02]), (1122, 0x2BA, [0x11, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x86, 0x02]), (1122, 0x311, [0x11, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x86, 0x02]), (1128, 0x37A, [0x11, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x86, 0x02]), (1128, 0x3D1, [0x11, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x86, 0x02]), (1208, 0x1B7, [0x01, 0x00, 0xB4, 0x00, 0xAB, 0x00, 0x86, 0x02]), (1208, 0x1F8, [0x00, 0x01, 0x39, 0x00, 0xAB, 0x00, 0x86, 0x02]), (1208, 0x723, [0x4B, 0x00, 0x39, 0x00, 0xAB, 0x00, 0x86, 0x02]), (1208, 0xF3D, [0xA6, 0x00, 0x47, 0x05, 0xAB, 0x00, 0x86, 0x02]), (1208, 0xF4E, [0x4B, 0x00, 0x39, 0x00, 0x74, 0x01, 0x86, 0x02])], nivel: &[(9, 2)], forma: &[] },
+    Estatico { nombre: "Kyurem-Black", especie: &[(1208, 0xD8B, [0x00, 0x1F, 0x00, 0x02, 0xAB, 0x00, 0x86, 0x02]), (1208, 0xD97, [0x4B, 0x00, 0x39, 0x00, 0x97, 0x02, 0x86, 0x02])], nivel: &[(1, 2)], forma: &[(0, 2), (1, 4)] },
+    Estatico { nombre: "Kyurem-White", especie: &[(1208, 0xDB6, [0x00, 0x20, 0x00, 0x02, 0xAB, 0x00, 0x86, 0x02]), (1208, 0xDC2, [0x4B, 0x00, 0x39, 0x00, 0x97, 0x02, 0x86, 0x02])], nivel: &[(1, 2)], forma: &[(0, 2), (1, 4)] },
+    Estatico { nombre: "Latias", especie: &[(304, 0xCC, [0x11, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x7C, 0x01]), (304, 0x14B, [0x11, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x7C, 0x01]), (304, 0x1BC, [0x11, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x7C, 0x01]), (304, 0x237, [0x11, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x7C, 0x01]), (304, 0x327, [0x11, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x7C, 0x01]), (304, 0x3E6, [0x11, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x7C, 0x01]), (304, 0x4A1, [0x11, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x7C, 0x01]), (304, 0x54A, [0x11, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x7C, 0x01]), (304, 0x5BD, [0x19, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x7C, 0x01]), (304, 0x5CE, [0x4B, 0x00, 0x3F, 0x00, 0x74, 0x01, 0x7C, 0x01])], nivel: &[(9, 2)], forma: &[] },
+    Estatico { nombre: "Latios", especie: &[(304, 0xB5, [0x17, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x7D, 0x01]), (304, 0x134, [0x17, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x7D, 0x01]), (304, 0x1A5, [0x17, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x7D, 0x01]), (304, 0x220, [0x17, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x7D, 0x01]), (304, 0x310, [0x17, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x7D, 0x01]), (304, 0x3CF, [0x17, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x7D, 0x01]), (304, 0x48A, [0x17, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x7D, 0x01]), (304, 0x533, [0x17, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x7D, 0x01]), (304, 0x59E, [0x1F, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x7D, 0x01]), (304, 0x5AF, [0x4B, 0x00, 0x3F, 0x00, 0x74, 0x01, 0x7D, 0x01])], nivel: &[(9, 2)], forma: &[] },
+    Estatico { nombre: "Uxie", especie: &[(32, 0x247, [0x03, 0x00, 0x1E, 0x00, 0xAB, 0x00, 0xE0, 0x01]), (32, 0x2B0, [0x47, 0x05, 0x74, 0x00, 0xAB, 0x00, 0xE0, 0x01]), (32, 0x2C1, [0x4B, 0x00, 0x39, 0x00, 0x74, 0x01, 0xE0, 0x01]), (1034, 0x12A, [0x0F, 0x00, 0x01, 0x00, 0xAB, 0x00, 0xE0, 0x01])], nivel: &[(2, 2)], forma: &[] },
+    Estatico { nombre: "Mesprit", especie: &[(684, 0x136, [0x03, 0x00, 0x1E, 0x00, 0xAB, 0x00, 0xE1, 0x01]), (684, 0x1C2, [0x47, 0x05, 0x74, 0x00, 0xAB, 0x00, 0xE1, 0x01]), (684, 0x1D3, [0x4B, 0x00, 0x39, 0x00, 0x74, 0x01, 0xE1, 0x01]), (1034, 0x169, [0x11, 0x00, 0x01, 0x00, 0xAB, 0x00, 0xE1, 0x01])], nivel: &[(2, 2)], forma: &[] },
+    Estatico { nombre: "Azelf", especie: &[(950, 0xA1, [0x03, 0x00, 0x1E, 0x00, 0xAB, 0x00, 0xE2, 0x01]), (950, 0x10A, [0x47, 0x05, 0x74, 0x00, 0xAB, 0x00, 0xE2, 0x01]), (950, 0x11B, [0x4B, 0x00, 0x39, 0x00, 0x74, 0x01, 0xE2, 0x01]), (1034, 0x1BE, [0x11, 0x00, 0x01, 0x00, 0xAB, 0x00, 0xE2, 0x01])], nivel: &[(2, 2)], forma: &[] },
+    Estatico { nombre: "Regirock", especie: &[(1222, 0x134, [0x00, 0x00, 0x65, 0x00, 0xAB, 0x00, 0x79, 0x01]), (1222, 0x145, [0x4B, 0x00, 0x39, 0x00, 0x74, 0x01, 0x79, 0x01]), (1018, 0x32, [0x7A, 0x01, 0x20, 0x80, 0x14, 0x01, 0x79, 0x01])], nivel: &[(1, 2)], forma: &[] },
+    Estatico { nombre: "Regice", especie: &[(1224, 0x134, [0x00, 0x00, 0x65, 0x00, 0xAB, 0x00, 0x7A, 0x01]), (1224, 0x145, [0x4B, 0x00, 0x39, 0x00, 0x74, 0x01, 0x7A, 0x01]), (1018, 0x2C, [0xA6, 0x00, 0x47, 0x05, 0x14, 0x01, 0x7A, 0x01])], nivel: &[(1, 2)], forma: &[] },
+    Estatico { nombre: "Registeel", especie: &[(1226, 0x134, [0x00, 0x00, 0x65, 0x00, 0xAB, 0x00, 0x7B, 0x01]), (1226, 0x145, [0x4B, 0x00, 0x39, 0x00, 0x74, 0x01, 0x7B, 0x01]), (1018, 0x38, [0x79, 0x01, 0x21, 0x80, 0x14, 0x01, 0x7B, 0x01])], nivel: &[(1, 2)], forma: &[] },
+    Estatico { nombre: "Regigigas", especie: &[(1018, 0x97, [0x4B, 0x00, 0x36, 0x00, 0xAB, 0x00, 0xE6, 0x01]), (1018, 0xA8, [0x4B, 0x00, 0x39, 0x00, 0x74, 0x01, 0xE6, 0x01])], nivel: &[(1, 2)], forma: &[] },
+    Estatico { nombre: "Cresselia", especie: &[(526, 0x48D, [0x03, 0x00, 0x1E, 0x00, 0xAB, 0x00, 0xE8, 0x01]), (526, 0x512, [0x47, 0x05, 0x74, 0x00, 0xAB, 0x00, 0xE8, 0x01]), (526, 0x523, [0x4B, 0x00, 0x39, 0x00, 0x74, 0x01, 0xE8, 0x01])], nivel: &[(2, 2)], forma: &[] },
+    Estatico { nombre: "Heatran", especie: &[(1068, 0x193, [0x74, 0x40, 0x02, 0x00, 0xAB, 0x00, 0xE5, 0x01]), (1068, 0x1D6, [0x47, 0x05, 0x74, 0x00, 0xAB, 0x00, 0xE5, 0x01]), (1068, 0x1E7, [0x4B, 0x00, 0x39, 0x00, 0x74, 0x01, 0xE5, 0x01]), (1080, 0x193, [0x74, 0x40, 0x02, 0x00, 0xAB, 0x00, 0xE5, 0x01]), (1080, 0x1D6, [0x47, 0x05, 0x74, 0x00, 0xAB, 0x00, 0xE5, 0x01]), (1080, 0x1E7, [0x4B, 0x00, 0x39, 0x00, 0x74, 0x01, 0xE5, 0x01])], nivel: &[(2, 2), (5, 2)], forma: &[] },
+    Estatico { nombre: "Mandibuzz", especie: &[(652, 0x5C6, [0xA6, 0x00, 0x47, 0x05, 0xAB, 0x00, 0x76, 0x02]), (652, 0x5E9, [0x24, 0x80, 0x08, 0x00, 0x74, 0x01, 0x76, 0x02])], nivel: &[(1, 2)], forma: &[] },
+    Estatico { nombre: "Braviary", especie: &[(1102, 0x592, [0xA6, 0x00, 0x47, 0x05, 0xAB, 0x00, 0x74, 0x02]), (1102, 0x5B5, [0x24, 0x80, 0x08, 0x00, 0x74, 0x01, 0x74, 0x02])], nivel: &[(1, 2)], forma: &[] },
+    Estatico { nombre: "Volcarona", especie: &[(364, 0xE, [0xA6, 0x00, 0x47, 0x05, 0xAB, 0x00, 0x7D, 0x02]), (364, 0x32, [0x0E, 0x00, 0x00, 0x00, 0x74, 0x01, 0x7D, 0x02]), (364, 0x40, [0x08, 0x00, 0x00, 0x00, 0x74, 0x01, 0x7D, 0x02])], nivel: &[(1, 2), (2, 2)], forma: &[] },
+    Estatico { nombre: "Crustle", especie: &[(1030, 0x290, [0x21, 0x80, 0x00, 0x00, 0xAB, 0x00, 0x2E, 0x02]), (1030, 0x2A1, [0x4B, 0x00, 0x3F, 0x00, 0x74, 0x01, 0x2E, 0x02])], nivel: &[(1, 2)], forma: &[] },
+    Estatico { nombre: "Jellicent", especie: &[(480, 0xE1, [0x3D, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x51, 0x02]), (480, 0x10A, [0x25, 0x80, 0x20, 0x00, 0x74, 0x01, 0x51, 0x02]), (480, 0x131, [0x37, 0x00, 0x00, 0x00, 0xAB, 0x00, 0x51, 0x02]), (480, 0x15A, [0x26, 0x80, 0x40, 0x00, 0x74, 0x01, 0x51, 0x02])], nivel: &[(1, 2), (3, 2)], forma: &[] },
+    Estatico { nombre: "Shiny Haxorus", especie: &[(1168, 0x2C, [0x47, 0x05, 0x74, 0x00, 0xAB, 0x00, 0x64, 0x02]), (1168, 0x4F, [0x20, 0x80, 0x80, 0x00, 0x97, 0x02, 0x64, 0x02])], nivel: &[(1, 2)], forma: &[] },
+    Estatico { nombre: "Eevee", especie: &[(988, 0x382, [0x3F, 0x00, 0x0E, 0x01, 0x10, 0x80, 0x85, 0x00])], nivel: &[(0, 4)], forma: &[] },
+    Estatico { nombre: "Deerling", especie: &[(664, 0x3B5, [0x00, 0x00, 0x0E, 0x01, 0x10, 0x80, 0x49, 0x02]), (664, 0x3E2, [0x00, 0x00, 0x0E, 0x01, 0x10, 0x80, 0x49, 0x02]), (664, 0x40F, [0x00, 0x00, 0x0E, 0x01, 0x10, 0x80, 0x49, 0x02]), (664, 0x43C, [0x00, 0x00, 0x0E, 0x01, 0x10, 0x80, 0x49, 0x02])], nivel: &[(0, 4), (1, 4), (2, 4), (3, 4)], forma: &[(0, 2), (1, 2), (2, 2), (3, 2)] },
+    Estatico { nombre: "Shiny Gible", especie: &[(880, 0xAB4, [0x00, 0x00, 0x0E, 0x01, 0x29, 0x80, 0xBB, 0x01]), (880, 0xAC7, [0x00, 0x04, 0x00, 0x57, 0x00, 0x01, 0xBB, 0x01])], nivel: &[(0, 4)], forma: &[] },
+    Estatico { nombre: "Shiny Dratini", especie: &[(880, 0xAD3, [0x00, 0x00, 0x0E, 0x01, 0x29, 0x80, 0x93, 0x00]), (880, 0xAE6, [0x00, 0x04, 0x00, 0x57, 0x00, 0x01, 0x93, 0x00])], nivel: &[(0, 4)], forma: &[] },
+    Estatico { nombre: "Happiny (egg)", especie: &[(54, 0xDD, [0x00, 0x00, 0x0F, 0x01, 0x10, 0x80, 0xB8, 0x01])], nivel: &[], forma: &[] },
+    Estatico { nombre: "Magikarp", especie: &[(526, 0x27E, [0x41, 0x00, 0x0C, 0x01, 0x10, 0x80, 0x81, 0x00])], nivel: &[(0, 4)], forma: &[] },
+    Estatico { nombre: "Cranidos", especie: &[(1253, 0x5E0, [0x00, 0x00, 0x28, 0x00, 0x23, 0x80, 0x98, 0x01])], nivel: &[(0, -522)], forma: &[] },
+    Estatico { nombre: "Shieldon", especie: &[(1253, 0x5FF, [0x00, 0x00, 0x28, 0x00, 0x23, 0x80, 0x9A, 0x01])], nivel: &[(0, -553)], forma: &[] },
+    Estatico { nombre: "Omanyte", especie: &[(1253, 0x61E, [0x00, 0x00, 0x28, 0x00, 0x23, 0x80, 0x8A, 0x00])], nivel: &[(0, -584)], forma: &[] },
+    Estatico { nombre: "Kabuto", especie: &[(1253, 0x63D, [0x00, 0x00, 0x28, 0x00, 0x23, 0x80, 0x8C, 0x00])], nivel: &[(0, -615)], forma: &[] },
+    Estatico { nombre: "Aerodactyl", especie: &[(1253, 0x65C, [0x00, 0x00, 0x28, 0x00, 0x23, 0x80, 0x8E, 0x00])], nivel: &[(0, -646)], forma: &[] },
+    Estatico { nombre: "Anorith", especie: &[(1253, 0x67B, [0x00, 0x00, 0x28, 0x00, 0x23, 0x80, 0x5B, 0x01])], nivel: &[(0, -677)], forma: &[] },
+    Estatico { nombre: "Lileep", especie: &[(1253, 0x69A, [0x00, 0x00, 0x28, 0x00, 0x23, 0x80, 0x59, 0x01])], nivel: &[(0, -708)], forma: &[] },
+    Estatico { nombre: "Tirtouga", especie: &[(1253, 0x6B9, [0x00, 0x00, 0x28, 0x00, 0x23, 0x80, 0x34, 0x02])], nivel: &[(0, -739)], forma: &[] },
+    Estatico { nombre: "Archen", especie: &[(1253, 0x6D8, [0x00, 0x00, 0x28, 0x00, 0x23, 0x80, 0x36, 0x02])], nivel: &[(0, -770)], forma: &[] },
+    Estatico { nombre: "Zorua", especie: &[(208, 0x5A6, [0x01, 0x00, 0xEA, 0x02, 0x10, 0x80, 0x3A, 0x02])], nivel: &[(0, 2)], forma: &[] },
+    Estatico { nombre: "Foongus", especie: &[(1273, 0x45, [0x20, 0x80, 0x05, 0x00, 0x74, 0x01, 0x4E, 0x02])], nivel: &[], forma: &[] },
+    Estatico { nombre: "Amoonguss", especie: &[(1273, 0xC7, [0x21, 0x80, 0x05, 0x00, 0x74, 0x01, 0x4F, 0x02])], nivel: &[], forma: &[] },
+];
+
+const INICIALES: &[Estatico] = &[
+    Estatico { nombre: "Inicial 1", especie: &[(854, 0x58B, [0x03, 0x00, 0x28, 0x00, 0x25, 0x80, 0xEF, 0x01]), (854, 0x590, [0x80, 0xEF, 0x01, 0x57, 0x00, 0x01, 0xEF, 0x01]), (854, 0x595, [0x01, 0xEF, 0x01, 0x57, 0x00, 0x02, 0xEF, 0x01])], nivel: &[], forma: &[] },
+    Estatico { nombre: "Inicial 2", especie: &[(854, 0x5C0, [0x01, 0x00, 0x28, 0x00, 0x25, 0x80, 0xF2, 0x01]), (854, 0x5C5, [0x80, 0xF2, 0x01, 0x57, 0x00, 0x01, 0xF2, 0x01]), (854, 0x5CA, [0x01, 0xF2, 0x01, 0x57, 0x00, 0x02, 0xF2, 0x01])], nivel: &[], forma: &[] },
+    Estatico { nombre: "Inicial 3", especie: &[(854, 0x5E2, [0x02, 0x00, 0x28, 0x00, 0x25, 0x80, 0xF5, 0x01]), (854, 0x5E7, [0x80, 0xF5, 0x01, 0x57, 0x00, 0x01, 0xF5, 0x01]), (854, 0x5EC, [0x01, 0xF5, 0x01, 0x57, 0x00, 0x02, 0xF5, 0x01])], nivel: &[], forma: &[] },
+];
+
+/// Posiciones reales de una entrada en esta ROM: (archivo, posición) de cada
+/// especie encontrada, y de nivel y forma.
+#[allow(clippy::type_complexity)]
+fn localizar(sc: &Narc, e: &Estatico) -> (Vec<Option<(usize, usize)>>, Vec<(usize, usize)>, Vec<(usize, usize)>) {
+    let especies: Vec<Option<(usize, usize)>> = e
+        .especie
+        .iter()
+        .map(|&(f, o, ctx)| {
+            let d = sc.archivos.get(f)?;
+            if d.get(o - 6..o + 2) == Some(&ctx[..]) {
+                return Some((f, o));
+            }
+            let mut hits = d.windows(8).enumerate().filter(|(_, w)| *w == ctx).map(|(i, _)| i + 6);
+            let h = hits.next()?;
+            if hits.next().is_some() { None } else { Some((f, h)) }
+        })
+        .collect();
+    let rel = |l: &[(usize, isize)]| -> Vec<(usize, usize)> {
+        l.iter()
+            .filter_map(|&(k, delta)| {
+                let (f, o) = especies.get(k).copied().flatten()?;
+                let p = (o as isize + delta) as usize;
+                (p + 2 <= sc.archivos[f].len()).then_some((f, p))
+            })
+            .collect()
+    };
+    let nivel = rel(e.nivel);
+    let forma = rel(e.forma);
+    (especies, nivel, forma)
 }
 
 // ---------------------------------------------------------------------------
@@ -638,40 +1016,21 @@ pub fn aleatorizar(nds: &mut Nds, op: &Opciones, semilla: u64, nacional: &[u16])
     let mut d = Datos5::leer(nds)?;
     let mut az = Azar::new(semilla);
     let mut log = String::new();
-    let info = leer_info(nds)?;
+    let info = leer_info(nds, nacional)?;
     log += &format!("OryzaLab Randomizer\n{}: {}\n{}: {semilla}\n\n", tx("Juego", "Game"), info.nombre(), tx("Semilla", "Seed"));
 
     let n_pers = d.personal.archivos.len();
-    let n_especies = match d.juego {
-        Juego::Negro2 => 649.min(d.especies_n.len().saturating_sub(1)),
-        Juego::Boundless => d.especies_n.len().saturating_sub(1).min(n_pers - 1),
-    };
-    let dex = |i: usize| -> u16 {
-        match d.juego {
+    let n_especies = num_especies(&d);
+    let juego_d = d.juego;
+    let dex = move |i: usize| -> u16 {
+        match juego_d {
             Juego::Negro2 => i as u16,
             Juego::Boundless => nacional.get(i).copied().unwrap_or(0),
         }
     };
 
     // Evoluciones: quién evoluciona y en qué
-    let mut hijos: Vec<Vec<u16>> = vec![Vec::new(); n_pers];
-    let mut padre: Vec<Option<u16>> = vec![None; n_pers];
-    for i in 1..=n_especies {
-        if let Some(e) = d.evol.archivos.get(i) {
-            for k in 0..7 {
-                if k * 6 + 6 > e.len() {
-                    break;
-                }
-                let destino = u16le(e, k * 6 + 4) as usize;
-                if destino > 0 && destino <= n_especies && destino != i {
-                    hijos[i].push(destino as u16);
-                    if padre[destino].is_none() {
-                        padre[destino] = Some(i as u16);
-                    }
-                }
-            }
-        }
-    }
+    let (hijos, padre) = evoluciones(&d, n_especies);
     let valida = |i: usize, d: &Datos5| -> bool {
         let p = &d.personal.archivos[i];
         p.len() >= 0x2C && ebs(p) > 0 && dex(i) > 0 && !d.especies_n.get(i).map(|n| n.is_empty() || n.starts_with('-')).unwrap_or(true)
@@ -831,23 +1190,6 @@ pub fn aleatorizar(nds: &mut Nds, op: &Opciones, semilla: u64, nacional: &[u16])
         }
     }
 
-    // --- Compatibilidad con MT/MO (bits en 0x28..0x35) ---
-    if op.mt_compat != ModoMt::SinCambios {
-        for i in 1..=n_especies {
-            if !valida(i, &d) {
-                continue;
-            }
-            let p = &mut d.personal.archivos[i];
-            for k in 0..13 {
-                let b = match op.mt_compat {
-                    ModoMt::Total => 0xFF,
-                    _ => (az.sig() & 0xFF) as u8,
-                };
-                p[0x28 + k] = if k == 12 { b & 0x1F } else { b };
-            }
-        }
-    }
-
     // --- Datos de los movimientos ---
     let n_movs = d.movs.archivos.len().min(d.movs_n.len());
     let mov_valido = |m: usize, d: &Datos5| -> bool {
@@ -880,21 +1222,22 @@ pub fn aleatorizar(nds: &mut Nds, op: &Opciones, semilla: u64, nacional: &[u16])
     // Escalado: nivel hasta el que se limita la potencia
     let esc = &op.escalado;
     let hay_liga = true;
-    let nivel_potencia: u16 = if esc.activo && esc.potencia_hasta > 0 {
-        info.ases_lideres.get(esc.potencia_hasta - 1).copied().unwrap_or(0) as u16
-    } else {
-        0
-    };
+    let hay_limite = esc.activo && esc.potencia.iter().any(|&p| p < POTENCIA_LIBRE);
+    // Límite de potencia para un movimiento aprendido a cierto nivel
+    let limite = |nivel: u16| -> u8 { if hay_limite { esc.potencia[tramo(nivel, &info.ases_lideres, hay_liga)] } else { POTENCIA_LIBRE } };
 
     // --- Movimientos que aprende cada especie (a/0/1/8) ---
     let mut cambiados_potencia = 0usize;
+    let mut cambiados_dano = 0usize;
     for i in 1..d.aprende.archivos.len().min(n_pers) {
-        if i > n_especies && op.aprendizaje == ModoMovs::SinCambios && nivel_potencia == 0 {
+        if i > n_especies && op.aprendizaje == ModoMovs::SinCambios && !hay_limite && op.movs_dano_min == 0 {
             continue;
         }
         let tipos_esp = d.personal.archivos.get(i).filter(|p| p.len() >= 8).map(|p| [p[6], p[7]]).unwrap_or([0, 0]);
         let a = &mut d.aprende.archivos[i];
         let mut k = 0;
+        // Movimientos ya aprendidos (sin repetir, en orden)
+        let mut conocidos: Vec<u16> = Vec::new();
         while k + 4 <= a.len() {
             let mov = u16le(a, k);
             let nivel = u16le(a, k + 2);
@@ -913,21 +1256,22 @@ pub fn aleatorizar(nds: &mut Nds, op: &Opciones, semilla: u64, nacional: &[u16])
                     nuevo = m;
                 }
             }
-            // Potencia limitada antes del tramo indicado
+            // Potencia limitada según el tramo (medallas) del nivel
             let pot = movs_info.get(nuevo as usize).map(|x| x.1).unwrap_or(0);
-            if nivel_potencia > 0 && nivel <= nivel_potencia && (pot > esc.potencia_max || roto(nuevo)) {
+            let lim = limite(nivel);
+            if lim < POTENCIA_LIBRE && (pot > lim || roto(nuevo)) {
                 let base: Vec<u16> = validos
                     .iter()
                     .copied()
                     .filter(|&m| {
                         let (t, p) = movs_info[m as usize];
-                        p > 1 && p <= esc.potencia_max && !roto(m) && tipos_esp.contains(&t)
+                        p > 1 && p <= lim && !roto(m) && tipos_esp.contains(&t)
                     })
                     .collect();
                 let cand = if base.is_empty() {
                     validos.iter().copied().filter(|&m| {
                         let p = movs_info[m as usize].1;
-                        p > 1 && p <= esc.potencia_max && !roto(m)
+                        p > 1 && p <= lim && !roto(m)
                     }).collect()
                 } else {
                     base
@@ -937,9 +1281,361 @@ pub fn aleatorizar(nds: &mut Nds, op: &Opciones, semilla: u64, nacional: &[u16])
                     cambiados_potencia += 1;
                 }
             }
+            // Ataques que hacen daño garantizados entre los 4 últimos aprendidos
+            if op.movs_dano_min > 0 && !conocidos.contains(&nuevo) {
+                let dana = |m: u16| movs_info.get(m as usize).map(|x| x.1 > 0).unwrap_or(false);
+                let previos: Vec<u16> = conocidos[conocidos.len().saturating_sub(3)..].to_vec();
+                let ventana = previos.len() + 1;
+                let hay = previos.iter().filter(|&&m| dana(m)).count() + dana(nuevo) as usize;
+                if hay < (op.movs_dano_min as usize).min(ventana) && !dana(nuevo) {
+                    let lim = limite(nivel);
+                    let ok = |m: u16| {
+                        let p = movs_info[m as usize].1;
+                        p > 1 && p <= lim && !roto(m) && !previos.contains(&m)
+                    };
+                    let base: Vec<u16> = validos.iter().copied().filter(|&m| ok(m) && tipos_esp.contains(&movs_info[m as usize].0)).collect();
+                    let cand: Vec<u16> = if base.is_empty() { validos.iter().copied().filter(|&m| ok(m)).collect() } else { base };
+                    if let Some(&m) = az.de(&cand) {
+                        nuevo = m;
+                        cambiados_dano += 1;
+                    }
+                }
+            }
+            if !conocidos.contains(&nuevo) {
+                conocidos.push(nuevo);
+            }
             put16(a, k, nuevo);
             k += 4;
         }
+    }
+
+    // --- MT (tabla en el ARM9) ---
+    let mut log_mt = String::new();
+    let mut arm9: Option<Vec<u8>> = None;
+    let mut mt_movs: Vec<u16> = Vec::new(); // MT01-95 (sin las MO)
+    let mut mo_movs: Vec<u16> = Vec::new();
+    let mut pos_mt = None;
+    if op.mt_movs || op.mt_compat != ModoMt::SinCambios || op.tutor_movs || op.tutor_compat != ModoMt::SinCambios {
+        let a9 = nds.arm9()?;
+        if let Some(p) = a9.windows(4).position(|w| w == [0x87, 0x03, 0x88, 0x03]).map(|p| p + 4) {
+            if p + MT_TOTAL * 2 <= a9.len() {
+                for k in 0..MT_TOTAL {
+                    let m = u16le(&a9, p + k * 2);
+                    if (92..98).contains(&k) {
+                        mo_movs.push(m);
+                    } else {
+                        mt_movs.push(m);
+                    }
+                }
+                pos_mt = Some(p);
+            }
+        }
+        arm9 = Some(a9);
+    }
+    // Movimientos aleatorios para una lista (MT o tutores): sin repetir, sin
+    // las MO y con un mínimo de movimientos de daño
+    let elegir_lista = |az: &mut Azar, actuales: &[u16], fijos: &[bool], evitar: &[u16], pct: u8, sin_rotos: bool| -> Vec<u16> {
+        let mut usados: Vec<u16> = evitar.to_vec();
+        usados.extend(actuales.iter().zip(fijos).filter(|(_, &f)| f).map(|(&m, _)| m));
+        let libres = actuales.iter().zip(fijos).filter(|(_, &f)| !f).count();
+        let min_dano = (libres * pct.min(100) as usize).div_ceil(100);
+        let mut dano = 0usize;
+        let mut r = Vec::with_capacity(actuales.len());
+        let mut quedan = libres;
+        for (k, &m) in actuales.iter().enumerate() {
+            if fijos[k] {
+                r.push(m);
+                continue;
+            }
+            let forzar = min_dano.saturating_sub(dano) >= quedan;
+            let cand: Vec<u16> = validos
+                .iter()
+                .copied()
+                .filter(|&x| !(sin_rotos && MOVS_ROTOS.contains(&x)) && !usados.contains(&x) && (!forzar || movs_info[x as usize].1 > 1))
+                .collect();
+            let x = az.de(&cand).copied().unwrap_or(m);
+            if movs_info.get(x as usize).is_some_and(|i| i.1 > 1) {
+                dano += 1;
+            }
+            usados.push(x);
+            r.push(x);
+            quedan -= 1;
+        }
+        r
+    };
+    let mut mt_cambiadas = false;
+    if op.mt_movs && !mt_movs.is_empty() {
+        let fijos: Vec<bool> = mt_movs.iter().map(|m| op.mt_mantener_campo && MOVS_CAMPO.contains(m)).collect();
+        let nuevos = elegir_lista(&mut az, &mt_movs, &fijos, &mo_movs, op.mt_pct_dano, op.mt_sin_rotos);
+        mt_cambiadas = nuevos != mt_movs;
+        mt_movs = nuevos;
+    }
+    // Probabilidad de que una especie aprenda un movimiento por MT o tutor
+    let compat = |az: &mut Azar, modo: ModoMt, tipos: [u8; 2], mov: u16| -> Option<bool> {
+        match modo {
+            ModoMt::SinCambios => None,
+            ModoMt::Total => Some(true),
+            ModoMt::Aleatoria => Some(az.prob(0.5)),
+            ModoMt::PorTipo => {
+                let t = movs_info.get(mov as usize).map(|i| i.0).unwrap_or(0);
+                Some(az.prob(if tipos.contains(&t) { 0.9 } else if t == 0 { 0.5 } else { 0.25 }))
+            }
+        }
+    };
+    // Orden para seguir las evoluciones: preevoluciones antes; luego las formas
+    let mut orden_compat: Vec<usize> = orden.clone();
+    orden_compat.extend(n_especies + 1..n_pers);
+    // Aplica compatibilidad a una lista de movimientos; `bit` da (byte, bit)
+    // de cada movimiento en los datos de la especie
+    #[allow(clippy::too_many_arguments)]
+    fn aplicar_compat(
+        d: &mut Datos5,
+        az: &mut Azar,
+        orden: &[usize],
+        padre: &[Option<u16>],
+        movs: &[u16],
+        bit: &dyn Fn(usize) -> Option<(usize, u8)>,
+        modo: ModoMt,
+        sanidad: bool,
+        evos: bool,
+        compat: &dyn Fn(&mut Azar, ModoMt, [u8; 2], u16) -> Option<bool>,
+    ) {
+        for &i in orden {
+            let Some(p) = d.personal.archivos.get(i) else { continue };
+            if p.len() < 0x4C || ebs(p) == 0 {
+                continue;
+            }
+            let tipos = [p[6], p[7]];
+            // Lo que aprende por nivel
+            let mut por_nivel: Vec<u16> = Vec::new();
+            if let Some(a) = d.aprende.archivos.get(i) {
+                let mut k = 0;
+                while k + 4 <= a.len() && u16le(a, k) != 0xFFFF {
+                    por_nivel.push(u16le(a, k));
+                    k += 4;
+                }
+            }
+            let pa = padre.get(i).copied().flatten().map(|x| x as usize);
+            for (k, &m) in movs.iter().enumerate() {
+                let Some((o, b)) = bit(k) else { continue };
+                let mut v = compat(az, modo, tipos, m);
+                if evos && modo != ModoMt::SinCambios {
+                    if let Some(pp) = pa.and_then(|x| d.personal.archivos.get(x)).filter(|x| x.len() > o) {
+                        v = Some(pp[o] & (1 << b) != 0 || v.unwrap_or(false) && az.prob(0.3));
+                    }
+                }
+                if sanidad && por_nivel.contains(&m) {
+                    v = Some(true);
+                }
+                if let Some(v) = v {
+                    let p = &mut d.personal.archivos[i];
+                    if v { p[o] |= 1 << b } else { p[o] &= !(1 << b) }
+                }
+            }
+        }
+    }
+    if !mt_movs.is_empty() && (op.mt_compat != ModoMt::SinCambios || (op.mt_compat_sanidad && mt_cambiadas) || op.mo_total) {
+        // bit k para MT01-92; las MT93-95 van detrás de las 6 MO
+        let bit_mt = |k: usize| -> Option<(usize, u8)> {
+            let b = if k < 92 { k } else { k + 6 };
+            Some((0x28 + b / 8, (b % 8) as u8))
+        };
+        aplicar_compat(&mut d, &mut az, &orden_compat, &padre, &mt_movs, &bit_mt, op.mt_compat, op.mt_compat_sanidad, op.mt_compat_evos, &compat);
+        if op.mo_total || op.mt_compat == ModoMt::Total {
+            for i in 1..n_pers {
+                let p = &mut d.personal.archivos[i];
+                if p.len() >= 0x35 && ebs(p) > 0 {
+                    for b in 92..98 {
+                        p[0x28 + b / 8] |= 1 << (b % 8);
+                    }
+                }
+            }
+        }
+    }
+    if mt_cambiadas {
+        if let (Some(a9), Some(p)) = (arm9.as_mut(), pos_mt) {
+            let mut k2 = 0;
+            for k in 0..MT_TOTAL {
+                if (92..98).contains(&k) {
+                    continue;
+                }
+                put16(a9, p + k * 2, mt_movs[k2]);
+                k2 += 1;
+            }
+        }
+        // Descripción de cada MT = descripción de su movimiento nueva
+        if let (Some(desc_obj), Some(desc_mov)) = (
+            d.txt.archivos.get(63).and_then(|f| crate::rom::textos_crudos(f)),
+            d.txt.archivos.get(402).and_then(|f| crate::rom::textos_crudos(f)),
+        ) {
+            let mut desc = desc_obj;
+            for (k, &m) in mt_movs.iter().enumerate() {
+                let obj = if k < 92 { 328 + k } else { 618 + k - 92 };
+                if let (Some(dm), true) = (desc_mov.get(m as usize), obj < desc.len()) {
+                    desc[obj] = dm.clone();
+                }
+            }
+            let nuevo = crate::rom::escribir_textos(&d.txt.archivos[63], &desc);
+            d.txt.archivos[63] = nuevo;
+            d.txt_cambiado = true;
+        }
+        for (k, &m) in mt_movs.iter().enumerate() {
+            log_mt += &format!("  {} {:02}: {}\n", tx("MT", "TM"), k + 1, d.movs_n.get(m as usize).map(|s| s.as_str()).unwrap_or("?"));
+        }
+    }
+
+    // --- Tutores (overlay 36) ---
+    let mut log_tutor = String::new();
+    if op.tutor_movs || op.tutor_compat != ModoMt::SinCambios {
+        if let Ok(mut ovl) = nds.overlay(36) {
+            if let Some(base) = buscar_tutores(&ovl, n_movs) {
+                let actuales: Vec<u16> = (0..TUTORES).map(|k| u16le(&ovl, base + k * 12)).collect();
+                let mut nuevos = actuales.clone();
+                if op.tutor_movs {
+                    let fijos: Vec<bool> = actuales.iter().map(|m| op.tutor_mantener_campo && MOVS_CAMPO.contains(m)).collect();
+                    let mut evitar = mt_movs.clone();
+                    evitar.extend(&mo_movs);
+                    nuevos = elegir_lista(&mut az, &actuales, &fijos, &evitar, op.tutor_pct_dano, op.tutor_sin_rotos);
+                    for (k, &m) in nuevos.iter().enumerate() {
+                        put16(&mut ovl, base + k * 12, m);
+                        log_tutor += &format!("  {} {:02}: {}\n", tx("Tutor", "Tutor"), k + 1, d.movs_n.get(m as usize).map(|s| s.as_str()).unwrap_or("?"));
+                    }
+                    if nuevos != actuales {
+                        nds.escribir_overlay(36, &ovl)?;
+                    }
+                }
+                if op.tutor_compat != ModoMt::SinCambios || (op.tutor_compat_sanidad && nuevos != actuales) {
+                    aplicar_compat(&mut d, &mut az, &orden_compat, &padre, &nuevos, &bit_tutor, op.tutor_compat, op.tutor_compat_sanidad, op.tutor_compat_evos, &compat);
+                }
+            } else {
+                log_tutor += tx("  (No se encontró la tabla de tutores)\n", "  (Move tutor table not found)\n");
+            }
+        }
+    }
+    if mt_cambiadas {
+        if let Some(a9) = &arm9 {
+            nds.escribir_arm9(a9)?;
+        }
+    }
+
+    // --- Objetos ---
+    let n_obj = d.objetos_n.len().min(d.obj_datos.archivos.len());
+    let bolsillo = |o: u16| -> u8 { d.obj_datos.archivos.get(o as usize).filter(|x| x.len() >= 10).map(|x| ((u16le(x, 8) >> 7) & 0xF) as u8).unwrap_or(9) };
+    let precio = |o: u16| -> u16 { d.obj_datos.archivos.get(o as usize).filter(|x| x.len() >= 2).map(|x| u16le(x, 0)).unwrap_or(0) };
+    let es_megapiedra = |o: u16| d.juego == Juego::Boundless && (639..=717).contains(&o);
+    let malo = |o: u16| (72..=75).contains(&o) || (95..=98).contains(&o) || (137..=148).contains(&o) || (159..=183).contains(&o) || o == 575;
+    let reparto: Vec<u16> = (1..n_obj as u16)
+        .filter(|&o| {
+            let n = &d.objetos_n[o as usize];
+            matches!(bolsillo(o), 0 | 1 | 3) && precio(o) > 0 && !n.is_empty() && !n.starts_with('?') && !es_megapiedra(o) && !(op.obj_sin_malos && malo(o))
+        })
+        .collect();
+    let mut log_obj = String::new();
+    if op.objetos_suelo != Modo3::SinCambios || op.obj_mezclar_mt {
+        // Huecos: (archivo, posición del objeto) de los objetos visibles y ocultos
+        let mut huecos: Vec<(usize, usize)> = Vec::new();
+        for (f, (cmd, var)) in [(1240usize, (0x28u16, 0x800Cu16)), (1241, (0x2A, 0x8000))] {
+            let Some(sc) = d.scripts.archivos.get(f) else { continue };
+            let mut off = 0;
+            while off + 4 <= sc.len() {
+                if u16le(sc, off) == 0xFD13 {
+                    break;
+                }
+                let rel = i32::from_le_bytes([sc[off], sc[off + 1], sc[off + 2], sc[off + 3]]) as isize + off as isize + 4;
+                off += 4;
+                if rel < 0 || rel as usize + 8 > sc.len() {
+                    break;
+                }
+                let r = rel as usize;
+                if u16le(sc, r + 2) == cmd && u16le(sc, r + 4) == var {
+                    huecos.push((f, r + 6));
+                }
+            }
+        }
+        let actual = |h: &(usize, usize), d: &Datos5| u16le(&d.scripts.archivos[h.0], h.1);
+        let es_mt = |o: u16| (328..420).contains(&o) || (618..621).contains(&o);
+        // Se cambian los objetos normales; MT, objetos clave, megapiedras y Orbes Pase se quedan
+        let normales: Vec<usize> = (0..huecos.len())
+            .filter(|&k| {
+                let o = actual(&huecos[k], &d);
+                !es_mt(o) && !es_megapiedra(o) && o != 575 && matches!(bolsillo(o), 0 | 1 | 3) && (o as usize) < n_obj
+            })
+            .collect();
+        let mts: Vec<usize> = (0..huecos.len()).filter(|&k| es_mt(actual(&huecos[k], &d))).collect();
+        // Con megapiedras: se añaden a los objetos posibles y, al mezclar, sus
+        // huecos también entran en la mezcla
+        let con_megas = op.obj_megapiedras && d.juego == Juego::Boundless;
+        let normales: Vec<usize> = if con_megas && op.objetos_suelo == Modo3::Mezclar {
+            let mut v = normales;
+            v.extend((0..huecos.len()).filter(|&k| es_megapiedra(actual(&huecos[k], &d))));
+            v.sort_unstable();
+            v
+        } else {
+            normales
+        };
+        let lista_megas: Vec<u16> = if con_megas {
+            (639..=717u16).filter(|&o| (o as usize) < n_obj && !d.objetos_n[o as usize].is_empty() && !d.objetos_n[o as usize].starts_with('?')).collect()
+        } else {
+            Vec::new()
+        };
+        let mut nuevos: Vec<(usize, u16)> = Vec::new();
+        match op.objetos_suelo {
+            Modo3::Mezclar => {
+                let mut v: Vec<u16> = normales.iter().map(|&k| actual(&huecos[k], &d)).collect();
+                for k in (1..v.len()).rev() {
+                    let j = az.hasta(k + 1);
+                    v.swap(k, j);
+                }
+                nuevos.extend(normales.iter().copied().zip(v));
+            }
+            Modo3::Aleatorio => {
+                for &k in &normales {
+                    let mega = !lista_megas.is_empty() && az.prob(op.obj_mega_pct.min(100) as f64 / 100.0);
+                    if let Some(&o) = az.de(if mega { &lista_megas } else { &reparto }) {
+                        nuevos.push((k, o));
+                    }
+                }
+            }
+            Modo3::SinCambios => {}
+        }
+        if op.obj_mezclar_mt {
+            let mut v: Vec<u16> = mts.iter().map(|&k| actual(&huecos[k], &d)).collect();
+            for k in (1..v.len()).rev() {
+                let j = az.hasta(k + 1);
+                v.swap(k, j);
+            }
+            nuevos.extend(mts.iter().copied().zip(v));
+        }
+        for (k, o) in &nuevos {
+            let (f, pos) = huecos[*k];
+            put16(&mut d.scripts.archivos[f], pos, *o);
+        }
+        if !nuevos.is_empty() {
+            d.scripts_cambiados = true;
+        }
+        log_obj += &tf!(
+            "  {} objetos en el suelo ({} visibles u ocultos cambiados, {} MT)\n",
+            "  {} field items ({} visible or hidden changed, {} TMs)\n",
+            huecos.len(),
+            nuevos.len(),
+            mts.len()
+        );
+    }
+    if op.objetos_salvajes && !reparto.is_empty() {
+        let mut cambiados = 0;
+        for i in 1..=n_especies {
+            if !valida(i, &d) || d.personal.archivos[i].len() < 0x12 {
+                continue;
+            }
+            for o in [0x0C, 0x0E, 0x10] {
+                if u16le(&d.personal.archivos[i], o) != 0 {
+                    let x = *az.de(&reparto).unwrap();
+                    put16(&mut d.personal.archivos[i], o, x);
+                    cambiados += 1;
+                }
+            }
+        }
+        log_obj += &tf!("  Objetos de Pokémon salvajes cambiados: {cambiados}\n", "  Wild Pokémon held items changed: {cambiados}\n");
     }
 
     // --- Lista de especies para elegir ---
@@ -1223,10 +1919,211 @@ pub fn aleatorizar(nds: &mut Nds, op: &Opciones, semilla: u64, nacional: &[u16])
         d.trp.archivos[i] = trp;
     }
 
+    // --- Iniciales ---
+    let mut log_ini = String::new();
+    if op.iniciales != ModoIniciales::SinCambios {
+        let pos: Vec<_> = INICIALES.iter().map(|e| localizar(&d.scripts, e).0).collect();
+        if pos.iter().all(|p| !p.is_empty() && p.iter().all(|x| x.is_some())) {
+            let nuevos: Vec<u16> = info.elegir_iniciales(op, semilla).map(|v| v.to_vec()).unwrap_or_default();
+            let nuevos = if nuevos.len() == 3 { nuevos } else { (0..3).map(|k| u16le(&d.scripts.archivos[pos[k][0].unwrap().0], pos[k][0].unwrap().1)).collect() };
+            let viejos: Vec<u16> = (0..3).map(|k| u16le(&d.scripts.archivos[pos[k][0].unwrap().0], pos[k][0].unwrap().1)).collect();
+            for k in 0..3 {
+                for &(f, o) in pos[k].iter().flatten() {
+                    put16(&mut d.scripts.archivos[f], o, nuevos[k]);
+                }
+                log_ini += &format!("  {} -> {}\n", nombre(viejos[k]), nombre(nuevos[k]));
+            }
+            d.scripts_cambiados = true;
+            // Que no se rompa la escena del Pokédex con otros iniciales (como UPR-ZX)
+            if let Some(f) = d.scripts.archivos.get_mut(854) {
+                let magia = [0x28, 0x00, 0xA1, 0x40, 0x04, 0x00];
+                let hits: Vec<usize> = f.windows(6).enumerate().filter(|(_, w)| *w == magia).map(|(i, _)| i).collect();
+                if hits.len() == 1 && !nds.codigo().ends_with('J') {
+                    let fin = f.len();
+                    f.extend_from_slice(&[0x28, 0x00, 0xA1, 0x40, 0x04, 0x00, 0xDE, 0x00, 0x00, 0x00, 0xFD, 0x01, 0x05, 0x00]);
+                    let o = hits[0];
+                    f[o] = 0x1E;
+                    f[o + 1] = 0;
+                    let rel = (fin as i32 - (o as i32 + 6)).to_le_bytes();
+                    f[o + 2..o + 6].copy_from_slice(&rel);
+                }
+            }
+            // Imágenes de la pantalla de elección
+            if let (Ok(a), Ok(b)) = (nds.archivo("a/2/0/2"), nds.archivo("a/0/0/4")) {
+                if let (Ok(mut ini), Ok(graf)) = (Narc::leer(a), Narc::leer(b)) {
+                    let mut cambiadas = 0;
+                    for (k, &e) in nuevos.iter().enumerate() {
+                        let e = e as usize;
+                        // En Boundless las especies nuevas guardan sus gráficos en otro orden:
+                        // si no se puede leer, se queda la imagen original
+                        let pal = graf.archivos.get(e * 20 + 18).filter(|p| p.len() == 72 && p.starts_with(b"RLCN"));
+                        let pic = graf.archivos.get(e * 20).and_then(|x| crate::rom::lz_descomprimir(x)).filter(|p| p.len() == ini.archivos.get(12 + k).map(|x| x.len()).unwrap_or(0));
+                        if let (Some(pal), Some(pic), true) = (pal, pic, ini.archivos.len() >= 15) {
+                            ini.archivos[k * 2] = pal.clone();
+                            ini.archivos[12 + k] = pic;
+                            cambiadas += 1;
+                        } else {
+                            log_ini += &tf!("  (Sin imagen nueva para {} en la pantalla de elección)
+", "  (No new picture for {} on the selection screen)
+", nombre(nuevos[k]));
+                        }
+                    }
+                    if cambiadas > 0 {
+                        nds.reemplazar("a/2/0/2", &ini.escribir())?;
+                    }
+                }
+            }
+            // Gritos
+            if let Ok(mut ovl) = nds.overlay(316) {
+                let pre = [0x08, 0x0A, 0x07, 0x00, 0x00, 0x08, 0x00, 0x00];
+                if let Some(p) = ovl.windows(8).position(|w| w == pre).map(|p| p + 8) {
+                    if (0..3).all(|k| viejos.contains(&u16le(&ovl, p + k * 2))) {
+                        for k in 0..3 {
+                            put16(&mut ovl, p + k * 2, nuevos[k]);
+                        }
+                        nds.escribir_overlay(316, &ovl)?;
+                    }
+                }
+            }
+            // Textos de la elección: «Pokémon de tipo Planta / Snivy»
+            if let Some(story) = nds.archivo("a/0/0/3").ok().and_then(|x| Narc::leer(x).ok()) {
+                let tipos_n = d.txt.archivos.get(398).map(|x| textos(x)).unwrap_or_default();
+                let mut story = story;
+                if let Some(mut cr) = story.archivos.get(169).and_then(|f| crate::rom::textos_crudos(f)) {
+                    let mut cambiado = false;
+                    for k in 0..3 {
+                        let ent = 37 - k;
+                        let Some(c) = cr.get_mut(ent) else { continue };
+                        let tv = d.personal.archivos[viejos[k] as usize][6] as usize;
+                        let tn = d.personal.archivos[nuevos[k] as usize][6] as usize;
+                        let (nv, nn) = (nombre(viejos[k]), nombre(nuevos[k]));
+                        // El nombre suele ir en una variable; si está escrito, también se cambia
+                        cambiado |= reemplazar_crudo(c, &nv, &nn);
+                        if let (Some(a), Some(b)) = (tipos_n.get(tv), tipos_n.get(tn)) {
+                            cambiado |= reemplazar_crudo(c, a, b);
+                        }
+                    }
+                    if cambiado {
+                        story.archivos[169] = crate::rom::escribir_textos(&story.archivos[169], &cr);
+                        nds.reemplazar("a/0/0/3", &story.escribir())?;
+                    }
+                }
+            }
+        } else {
+            log_ini += tx("  (No se encontraron los iniciales en los scripts)\n", "  (Starters not found in the scripts)\n");
+        }
+    }
+
+    // --- Pokémon estáticos (legendarios, regalos, fósiles...) ---
+    let mut log_est = String::new();
+    if op.estaticos != ModoEstaticos::SinCambios || op.est_nivel_pct != 0 {
+        let mut usados: Vec<u16> = Vec::new();
+        for e in ESTATICOS {
+            let (esp, niv, forma) = localizar(&d.scripts, e);
+            let pos: Vec<(usize, usize)> = esp.iter().flatten().copied().collect();
+            // Si solo se encuentra el grito (orden 0x00AB) y no el combate o el
+            // regalo, se deja como está
+            let real = e.especie.iter().zip(&esp).any(|(x, p)| p.is_some() && x.2[4..6] != [0xAB, 0x00]);
+            let Some(&(f0, o0)) = pos.first().filter(|_| real) else {
+                log_est += &tf!("  {}: no está en esta ROM\n", "  {}: not in this ROM\n", e.nombre);
+                continue;
+            };
+            let orig = u16le(&d.scripts.archivos[f0], o0);
+            let leg = LEGENDARIOS.contains(&dex(orig as usize));
+            let mut nuevo = orig;
+            if op.estaticos != ModoEstaticos::SinCambios {
+                for _ in 0..20 {
+                    nuevo = match op.estaticos {
+                        ModoEstaticos::LegPorLeg => {
+                            let v: Vec<u16> = ctx.pool.iter().filter(|x| x.legendario == leg).map(|x| x.idx).collect();
+                            az.de(&v).copied().unwrap_or(orig)
+                        }
+                        ModoEstaticos::Similar => ctx.elegir(&mut az, orig, TRAMOS - 1, true, !leg, false),
+                        _ => ctx.elegir(&mut az, orig, TRAMOS - 1, false, false, false),
+                    };
+                    if !usados.contains(&nuevo) {
+                        break;
+                    }
+                }
+                usados.push(nuevo);
+                for &(f, o) in &pos {
+                    put16(&mut d.scripts.archivos[f], o, nuevo);
+                }
+                for &(f, o) in &forma {
+                    put16(&mut d.scripts.archivos[f], o, 0);
+                }
+            }
+            let mut nv = 0;
+            for &(f, o) in &niv {
+                let v = u16le(&d.scripts.archivos[f], o);
+                if (1..=100).contains(&v) {
+                    let n = (v as i32 * (100 + op.est_nivel_pct) / 100).clamp(1, 100) as u16;
+                    put16(&mut d.scripts.archivos[f], o, n);
+                    nv = n;
+                }
+            }
+            d.scripts_cambiados = true;
+            let nivel_txt = if nv > 0 { format!(" ({} {nv})", tx("nv.", "Lv.")) } else { String::new() };
+            log_est += &format!("  {} -> {}{nivel_txt}\n", nombre(orig), nombre(nuevo));
+        }
+    }
+
+    // --- Intercambios ---
+    let mut log_inter = String::new();
+    if op.intercambios != ModoIntercambios::SinCambios || op.inter_ivs || op.inter_objetos {
+        if let Some(mut tr) = nds.archivo("a/1/6/3").ok().and_then(|x| Narc::leer(x).ok()) {
+            let u32at = |x: &[u8], o: usize| u32::from_le_bytes([x[o], x[o + 1], x[o + 2], x[o + 3]]);
+            for (k, t) in tr.archivos.iter_mut().enumerate() {
+                if t.len() < 0x60 || (d.juego == Juego::Negro2 && k == 25) {
+                    continue;
+                }
+                let dado = u32at(t, 4) as u16;
+                let pedido = u32at(t, 0x5C) as u16;
+                if dado == 0 || dado as usize > n_especies {
+                    continue;
+                }
+                let mut nd = dado;
+                let mut np = pedido;
+                if op.intercambios != ModoIntercambios::SinCambios {
+                    nd = ctx.elegir(&mut az, dado, 0, false, true, false);
+                    t[4..8].copy_from_slice(&(nd as u32).to_le_bytes());
+                    t[8..12].copy_from_slice(&0u32.to_le_bytes());
+                    if op.intercambios == ModoIntercambios::Ambos && pedido > 0 && (pedido as usize) <= n_especies {
+                        np = ctx.elegir(&mut az, pedido, 0, false, true, false);
+                        t[0x5C..0x60].copy_from_slice(&(np as u32).to_le_bytes());
+                    }
+                }
+                if op.inter_ivs {
+                    for iv in 0..6 {
+                        t[0x10 + iv * 4..0x14 + iv * 4].copy_from_slice(&(az.hasta(32) as u32).to_le_bytes());
+                    }
+                }
+                if op.inter_objetos {
+                    if let Some(&o) = az.de(&reparto) {
+                        t[0x4C..0x50].copy_from_slice(&(o as u32).to_le_bytes());
+                    }
+                }
+                log_inter += &tf!("  {} por {}\n", "  {} for {}\n", nombre(nd), nombre(np));
+            }
+            nds.reemplazar("a/1/6/3", &tr.escribir())?;
+        }
+    }
+
     d.escribir(nds)?;
     nds.finalizar();
 
     // Registro
+    if op.movs_dano_min > 0 {
+        log += &tf!(
+            "Ataques de daño garantizados (al menos {} de 4): {cambiados_dano} movimientos cambiados
+
+",
+            "Guaranteed damaging moves (at least {} of 4): {cambiados_dano} moves changed
+
+",
+            op.movs_dano_min
+        );
+    }
     log += &format!("{}\n", tx("== Escalado de dificultad ==", "== Difficulty scaling =="));
     if esc.activo {
         log += &tf!("Nivel del as de cada líder: {:?}\n", "Level of each leader's ace: {:?}\n", info.ases_lideres);
@@ -1239,11 +2136,14 @@ pub fn aleatorizar(nds: &mut Nds, op: &Opciones, semilla: u64, nacional: &[u16])
                 if t >= esc.final_desde { tx(", solo evoluciones finales", ", fully evolved only") } else { "" }
             );
         }
-        if nivel_potencia > 0 {
+        if hay_limite {
+            let v: Vec<String> = esc.potencia.iter().map(|&p| if p >= POTENCIA_LIBRE { "-".to_string() } else { p.to_string() }).collect();
             log += &tf!(
-                "Potencia máxima {} hasta el nivel {nivel_potencia} ({cambiados_potencia} movimientos cambiados)\n",
-                "Max power {} up to level {nivel_potencia} ({cambiados_potencia} moves changed)\n",
-                esc.potencia_max
+                "Potencia máxima por tramo: {} ({cambiados_potencia} movimientos cambiados)
+",
+                "Max power per stage: {} ({cambiados_potencia} moves changed)
+",
+                v.join(", ")
             );
         }
     } else {
@@ -1257,6 +2157,40 @@ pub fn aleatorizar(nds: &mut Nds, op: &Opciones, semilla: u64, nacional: &[u16])
         let l: Vec<String> = v.iter().map(|(p, e)| format!("{} = {}", nombre_obj(**p), nombre(**e))).collect();
         log += &format!("  {}\n", l.join(", "));
     }
+    for (t, l) in [
+        (tx("== Iniciales ==", "== Starters =="), &log_ini),
+        (tx("== Pokémon estáticos ==", "== Static Pokémon =="), &log_est),
+        (tx("== Intercambios ==", "== In-game trades =="), &log_inter),
+    ] {
+        if !l.is_empty() {
+            log += &format!("\n{t}\n{l}");
+        }
+    }
+    if !log_mt.is_empty() {
+        log += &format!("\n{}\n{log_mt}", tx("== MT ==", "== TMs =="));
+    }
+    if !log_tutor.is_empty() {
+        log += &format!("\n{}\n{log_tutor}", tx("== Tutores de movimientos ==", "== Move tutors =="));
+    }
+    if !log_obj.is_empty() {
+        log += &format!("\n{}\n{log_obj}", tx("== Objetos ==", "== Items =="));
+    }
     log += &format!("\n{}\n{log_entr}", tx("== Combates importantes ==", "== Important battles =="));
     Ok(log)
+}
+
+/// Cambia en una cadena cruda (u16) la primera aparición de `viejo` por `nuevo`.
+fn reemplazar_crudo(c: &mut Vec<u16>, viejo: &str, nuevo: &str) -> bool {
+    let v: Vec<u16> = viejo.encode_utf16().collect();
+    let n: Vec<u16> = nuevo.encode_utf16().collect();
+    if v.is_empty() {
+        return false;
+    }
+    match c.windows(v.len()).position(|w| w == v.as_slice()) {
+        Some(p) => {
+            c.splice(p..p + v.len(), n);
+            true
+        }
+        None => false,
+    }
 }
