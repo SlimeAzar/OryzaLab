@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod actualizar;
+mod aleatorio;
 mod app;
 mod editor;
 mod mochila;

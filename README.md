@@ -38,15 +38,33 @@ También se puede comprobar a mano en *Opciones → Buscar actualizaciones*. Sol
 se consulta la API pública de GitHub con `curl.exe` (incluido en Windows); no se
 envía ningún dato.
 
-## Próximamente
+## Randomizer
 
-- **Randomizador**: cargar la ROM (`.nds`) y aleatorizar Pokémon, movimientos,
-  habilidades, objetos... Ya tiene su pestaña en la barra superior.
+Abre (o arrastra) una ROM de **Pokémon Negro 2** o **Boundless Black 2**, en
+español o en inglés: los datos se leen del propio juego. Se guarda una ROM nueva
+(`<nombre> (Random).nds`) y un `.txt` con los cambios; la original no se toca.
+
+- **Pokémon**: estadísticas base, tipos, habilidades, ratio de captura y
+  compatibilidad con MT/MO.
+- **Movimientos**: movimientos aleatorios con probabilidad configurable de que
+  sean de su tipo (STAB), sin movimientos de daño fijo ni KO directo, y potencia,
+  precisión, PP y tipo aleatorios.
+- **Entrenadores**: Pokémon aleatorios sin legendarios, 6 Pokémon para líderes,
+  rival, Alto Mando y campeón, objetos competitivos opcionales que convienen a
+  cada Pokémon (baya contra su debilidad x4, Cinta o Gafas Elección según ataque
+  físico o especial, Vidasfera, Banda Focus, Chaleco Asalto...) y, en Boundless,
+  quien megaevoluciona recibe otro Pokémon que también megaevolucione.
+- **Salvajes**: totalmente aleatorios o cambiando cada especie por otra, sin
+  legendarios en las rutas.
+- **Escalado de dificultad** según las medallas, editable: suma de estadísticas
+  base mínima y máxima por tramo, solo evoluciones finales a partir de un tramo y
+  potencia máxima de los movimientos hasta cierto líder.
+- Con la misma **semilla** y opciones sale la misma ROM.
 
 ## Qué hace
 
 - **Ventana propia**: barra superior integrada con el logo, las pestañas
-  *Editor*, *Randomizer* (próximamente) y *Ayuda* (cómo funciona la aplicación),
+  *Editor*, *Randomizer* y *Ayuda* (cómo funciona la aplicación),
   el botón de modo claro/oscuro y los de minimizar, maximizar y cerrar. Se mueve
   arrastrando la barra y doble clic la maximiza.
 - **Abrir y guardar** el `.sav` de 1 MB sin corromperlo: recalcula el

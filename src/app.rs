@@ -204,6 +204,8 @@ pub struct App {
     rehacer: Vec<Paso>,
     pendiente: Option<Instantanea>,
     ultimo_cambio: f64,
+    /// Página del randomizer
+    random: crate::aleatorio::EstadoRandom,
 }
 
 impl App {
@@ -247,6 +249,7 @@ impl App {
             rehacer: Vec::new(),
             pendiente: None,
             ultimo_cambio: 0.0,
+            random: Default::default(),
         };
         if let Some(r) = ruta {
             app.abrir_ruta(PathBuf::from(r), 0.0);
@@ -1448,31 +1451,8 @@ impl App {
     }
 
     fn pagina_randomizer(&mut self, ui: &mut egui::Ui) {
-        ui.vertical_centered(|ui| {
-            ui.add_space(ui.available_height() * 0.2);
-            let id = egui::Id::unique("logo_barra");
-            if let Some(t) = ui.ctx().data(|d| d.get_temp::<egui::TextureHandle>(id)) {
-                ui.image((t.id(), vec2(96.0, 96.0)));
-            }
-            ui.add_space(10.0);
-            ui.label(RichText::new("Randomizer").size(28.0).strong());
-            ui.add_space(4.0);
-            // Etiqueta del tamaño del texto (un Frame ocuparía todo el ancho)
-            ui.add(
-                egui::Button::new(RichText::new(tx("Próximamente", "Coming soon")).strong().color(TEXTO()))
-                    .fill(ACENTO_SUAVE())
-                    .stroke(Stroke::NONE)
-                    .corner_radius(CornerRadius::same(10))
-                    .sense(Sense::hover()),
-            );
-            ui.add_space(12.0);
-            ui.label(
-                RichText::new("Llegará en una próxima versión de OryzaLab: cargarás la ROM (.nds) de Boundless Black 2\ny podrás aleatorizar Pokémon salvajes, entrenadores, movimientos, habilidades, objetos y más.")
-                    .color(TEXTO_SUAVE()),
-            );
-            ui.add_space(8.0);
-            ui.label(RichText::new(tx("Cuando esté lista, OryzaLab te avisará para actualizar.", "When it's ready, OryzaLab will let you know so you can update.")).small().color(TEXTO_SUAVE()));
-        });
+        let nacional = &self.datos.nacional;
+        self.random.ui(ui, nacional);
     }
 
     fn pagina_ayuda(&mut self, ui: &mut egui::Ui) {
@@ -1510,8 +1490,10 @@ impl App {
                 tx("Pon el .sav guardado junto a la ROM con el mismo nombre que ella, con el juego cerrado.", "Put the saved .sav next to the ROM with the same name as the ROM, with the game closed."),
             ]);
             seccion(ui, "Randomizer", "ROM .nds", &[
-                "Próximamente: cargarás aquí la ROM (.nds) de Boundless Black 2 y OryzaLab creará una copia aleatorizada.",
-                "La ROM original nunca se modificará.",
+                tx("Abre (o arrastra) una ROM de Pokémon Negro 2 o Boundless Black 2, en español o en inglés. Los datos se leen del propio juego.", "Open (or drag in) a Pokémon Black 2 or Boundless Black 2 ROM, in Spanish or English. Data is read from the game itself."),
+                tx("Elige las opciones por pestañas (Pokémon, Movimientos, Entrenadores, Salvajes y Escalado de dificultad) y pulsa Aleatorizar y guardar.", "Pick options in the tabs (Pokémon, Moves, Trainers, Wild Pokémon and Difficulty scaling) and press Randomize and save."),
+                tx("El escalado limita la fuerza de los Pokémon según las medallas: la tabla de estadísticas base por tramo se puede editar.", "Scaling limits Pokémon strength by badges: the base stat table per stage is editable."),
+                tx("Se crea una ROM nueva y un .txt con los cambios; la ROM original nunca se modifica. Usa una partida nueva.", "A new ROM and a .txt with the changes are created; the original ROM is never modified. Start a new game."),
             ]);
             seccion(ui, tx("Atajos", "Shortcuts"), tx("teclado", "keyboard"), &[
                 tx("Ctrl+O: abrir · Ctrl+S: guardar como", "Ctrl+O: open · Ctrl+S: save as"),
@@ -1735,7 +1717,13 @@ impl App {
 
         let soltado = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()));
         if let Some(r) = soltado {
-            self.abrir_ruta(r, ahora);
+            // Una ROM va al randomizer; lo demás, al editor de partidas
+            if r.extension().is_some_and(|e| e.eq_ignore_ascii_case("nds")) {
+                self.seccion = Seccion::Randomizer;
+                self.random.cargar(r);
+            } else {
+                self.abrir_ruta(r, ahora);
+            }
         }
         let pendiente_salir = self.sav.as_ref().map(|s| s.hay_cambios()).unwrap_or(false) || self.editor_con_cambios();
         if ctx.input(|i| i.viewport().close_requested()) && !self.salir_ya && pendiente_salir {
@@ -1770,7 +1758,7 @@ impl App {
         self.barra_titulo(ui);
         self.bordes_redimension(&ctx);
         if self.seccion == Seccion::Randomizer {
-            egui::CentralPanel::default().frame(egui::Frame::new().fill(FONDO())).show(ui, |ui| self.pagina_randomizer(ui));
+            egui::CentralPanel::default().frame(egui::Frame::new().fill(FONDO()).inner_margin(egui::Margin::symmetric(28, 18))).show(ui, |ui| self.pagina_randomizer(ui));
         } else if self.seccion == Seccion::Ayuda {
             egui::CentralPanel::default().frame(egui::Frame::new().fill(FONDO()).inner_margin(egui::Margin::symmetric(28, 18))).show(ui, |ui| self.pagina_ayuda(ui));
         } else {

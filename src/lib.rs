@@ -4,6 +4,8 @@ pub mod i18n;
 pub mod datos;
 pub mod pk5;
 pub mod sav;
+pub mod rom;
+pub mod random;
 
 use datos::{Datos, Idioma};
 use pk5::Pk5;
