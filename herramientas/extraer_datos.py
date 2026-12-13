@@ -4,8 +4,9 @@ extraer_datos.py - Genera los datos que el editor lleva incrustados.
 Lee (SIN modificarlos):
   - la ROM de Boundless Black 2 (estadísticas de especies, movimientos,
     objetos, tablas de experiencia e iconos),
-  - los textos ya extraídos de Traduccion_ES/extraido/boundless_en/a002.json,
-  - las traducciones de Traduccion_ES/traduccion/fase*.json (opcionales).
+  - los textos ya extraídos de Traduccion_ES/extraido/boundless_en_110/a002.json,
+  - las traducciones de Traduccion_ES/traduccion/fase*.json y version_*.json
+    (opcionales).
 
 Escribe:
   - datos/juego.json   nombres (inglés y español), especies, movimientos...
@@ -24,7 +25,7 @@ import sys
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 RAIZ = os.path.dirname(AQUI)
-ROM_DEF = os.path.join(RAIZ, '..', 'Boundless Black 2 v1.0.1.nds')
+ROM_DEF = os.path.join(RAIZ, '..', 'Boundless Black 2 v1.1.0.nds')
 TRAD_DEF = os.path.join(RAIZ, '..', 'Traduccion_ES')
 
 # Archivos de texto de a/0/0/2 (clave del JSON) que usa el editor
@@ -105,11 +106,12 @@ def limpiar(s):
 
 
 def cargar_nombres(trad):
-    a002 = json.load(open(os.path.join(trad, 'extraido', 'boundless_en', 'a002.json'),
+    a002 = json.load(open(os.path.join(trad, 'extraido', 'boundless_en_110', 'a002.json'),
                           encoding='utf8'))
     en = {k: [limpiar(x) for x in a002[v]] for k, v in TEXTOS.items()}
     es = {k: list(v) for k, v in en.items()}
     fases = sorted(glob.glob(os.path.join(trad, 'traduccion', 'fase*.json')))
+    fases += sorted(glob.glob(os.path.join(trad, 'traduccion', 'version_*.json')))
     usadas = []
     for f in fases:
         d = json.load(open(f, encoding='utf8')).get('a002', {})
@@ -117,7 +119,7 @@ def cargar_nombres(trad):
             for linea, txt in d.get(v, {}).items():
                 i = int(linea)
                 if i < len(es[k]):
-                    es[k][i] = limpiar(txt)
+                    es[k][i] = limpiar(txt['es'] if isinstance(txt, dict) else txt)
         usadas.append(os.path.basename(f))
     # Las naturalezas españolas están en minúscula ("fuerte"): capitalizar
     es['naturalezas'] = [x[:1].upper() + x[1:] for x in es['naturalezas']]
@@ -253,18 +255,26 @@ def memoria_arm9(rom):
         zonas.append((dir_, arm9[src:src + t]))
         src += t
 
+    def buscar(patron):
+        """Dirección de la única aparición de `patron` en el código añadido."""
+        v = [base + z.find(patron) for base, z in zonas[1:] if patron in z]
+        if len(v) != 1:
+            raise ValueError('tabla no encontrada: ' + patron[:16].hex())
+        return v[0]
+
     def leer(a, n):
         for base, z in zonas[1:] + zonas[:1]:
             if base <= a and a + n <= base + len(z):
                 return z[a - base:a - base + n]
         raise KeyError(hex(a))
+    leer.buscar = buscar
     return leer
 
 
-# Direcciones en RAM (Boundless Black 2 v1.0 / v1.0.1)
-PAL_ORIGINAL = 0x0209054C      # 756 bytes: paleta del icono (nibble bajo)
-PAL_NUEVAS = 0x02206292        # u16 por especie 710..1085: paleta << 14 | nº nacional
-FORMAS_BOUNDLESS = 0x02204E08  # 0x133 entradas de 14 bytes
+PAL_ORIGINAL = 0x0209054C      # en RAM, 756 bytes: paleta del icono (nibble bajo)
+# Tablas de Boundless: cambian de sitio en cada versión, se buscan por su inicio
+PAL_NUEVAS = bytes.fromhex('900291029202950296829702')  # u16 por especie 710..1085: paleta << 14 | nº nacional
+FORMAS_BOUNDLESS = bytes.fromhex('030001003958d6080000ffff01fe030002004d58d8080000ffff0000')  # entradas de 14 bytes
 N_FORMAS_BOUNDLESS = 0x133
 
 
@@ -284,7 +294,7 @@ def paletas_y_formas(rom, n_iconos, personal):
                 ico = 684 + p['fs'] + f
                 if ico < n_iconos and 686 + p['fs'] + f < 756:
                     pal[ico] = orig[686 + p['fs'] + f] & 0xF
-    nuevas = leer(PAL_NUEVAS, 376 * 2)
+    nuevas = leer(leer.buscar(PAL_NUEVAS), 376 * 2)
     nacional = {}
     for k in range(376):
         v = struct.unpack_from('<H', nuevas, 2 * k)[0]
@@ -292,7 +302,7 @@ def paletas_y_formas(rom, n_iconos, personal):
             pal[710 + k + 41] = v >> 14
         nacional[710 + k] = v & 0x3FFF
     formas = []
-    tabla = leer(FORMAS_BOUNDLESS, 14 * N_FORMAS_BOUNDLESS)
+    tabla = leer(leer.buscar(FORMAS_BOUNDLESS), 14 * N_FORMAS_BOUNDLESS)
     for k in range(N_FORMAS_BOUNDLESS):
         esp, forma, _, archivo, paleta = struct.unpack_from('<5H', tabla, 14 * k)
         ico = (archivo - 8) // 2
@@ -447,12 +457,23 @@ def iconos_balls(rom):
 
 
 # Iconos de todos los objetos. Visto en el código de Boundless (0x02211170):
-# - objetos 534 y 535, y del 639 en adelante que no estén en la lista de
-#   0x02212C0A (288 objetos sin icono propio): archivos 0x401 + 2k (gráfico) y
+# - objetos 534 y 535, y del 639 en adelante que no estén en una lista de
+#   objetos sin icono propio (288 en la v1.0.1 y 211 en la v1.1.0): archivos 0x401 + 2k (gráfico) y
 #   0x402 + 2k (paleta) de a/0/2/5, con k calculado en 0x02211070;
 # - los demás: tabla original (gráfico, paleta) en 0x02090D50 (hasta el 638).
-LISTA_SIN_ICONO = 0x02212C0A
-N_LISTA_SIN_ICONO = 0x120
+LISTA_SIN_ICONO = struct.pack('<8H', *range(826, 834))
+
+
+def lista_sin_icono(leer):
+    """La lista va en orden creciente: se sigue desde un trozo conocido."""
+    u = lambda a: struct.unpack('<H', leer(a, 2))[0]
+    a = leer.buscar(LISTA_SIN_ICONO)
+    while 639 <= u(a - 2) < u(a):
+        a -= 2
+    v = [u(a)]
+    while v[-1] < u(a + 2 * len(v)) < 1200:
+        v.append(u(a + 2 * len(v)))
+    return v
 
 
 def iconos_objetos(rom, n_objetos):
@@ -460,7 +481,7 @@ def iconos_objetos(rom, n_objetos):
     lineal) y 32 bytes de paleta (16 colores BGR555)."""
     leer = memoria_arm9(rom)
     a = narc(rom.archivo('a/0/2/5'))
-    lista = struct.unpack('<%dH' % N_LISTA_SIN_ICONO, leer(LISTA_SIN_ICONO, 2 * N_LISTA_SIN_ICONO))
+    lista = lista_sin_icono(leer)
     tabla = struct.unpack('<%dH' % (639 * 2), leer(TABLA_ICONOS_OBJETO, 639 * 4))
     out = bytearray()
     for obj in range(n_objetos):

@@ -26,6 +26,28 @@ fn main() {
         }
         return;
     }
+    if a.len() == 5 && a[1] == "--movs" {
+        // Añade los movimientos nuevos sin aleatorizar nada: aleatorizar --movs <rom> <salida> <es|en>
+        use boundless::{movs_nuevos, rom};
+        let mut nds = Nds::abrir(std::fs::read(&a[2]).expect("ROM")).expect("ROM");
+        let mut movs = rom::Narc::leer(nds.archivo("a/0/2/1").unwrap()).unwrap();
+        let mut txt = rom::Narc::leer(nds.archivo("a/0/0/2").unwrap()).unwrap();
+        let mut nombres = rom::textos(&txt.archivos[403]);
+        let ids: Vec<u16> = movs_nuevos::GRUPO_A.iter().map(|m| m.id).collect();
+        let (hechos, _) = movs_nuevos::aplicar(&mut nds, &mut movs, &mut txt, &mut nombres, &ids, a[4] == "es").expect("movimientos");
+        nds.reemplazar("a/0/2/1", &movs.escribir()).unwrap();
+        nds.reemplazar("a/0/0/2", &txt.escribir()).unwrap();
+        nds.finalizar();
+        std::fs::write(&a[3], &nds.datos).unwrap();
+        println!("{} movimientos", hechos.len());
+        return;
+    }
+    if a.len() == 3 && a[1] == "--huella" {
+        // Huella del código del juego que usan los movimientos con efecto programado
+        let nds = Nds::abrir(std::fs::read(&a[2]).expect("ROM")).expect("ROM");
+        println!("{:#010x}", boundless::movs_nuevos::huella_motor(&nds).expect("ov167"));
+        return;
+    }
     if a.len() == 4 && a[1] == "--volcar" {
         // Vuelca el ARM9 y los overlays descomprimidos (para investigar)
         let nds = Nds::abrir(std::fs::read(&a[2]).expect("ROM")).expect("ROM");
@@ -78,20 +100,6 @@ fn main() {
                 }
             }
         }
-        return;
-    }
-    if a.len() == 5 && a[1] == "--extras" {
-        // Prueba: aleatorizar --extras <rom> <salida> mov:archivo,mov:archivo...
-        // cambia el archivo extra de animación de movimientos de la tabla de Boundless
-        let mut nds = Nds::abrir(std::fs::read(&a[2]).expect("ROM")).expect("ROM");
-        let mut an = boundless::rom::Narc::leer(nds.archivo("a/0/6/5").unwrap()).unwrap();
-        let pares: Vec<(u16, u16)> = a[4].split(',').map(|p| {
-            let (m, e) = p.split_once(':').expect("mov:archivo");
-            (m.parse().unwrap(), e.parse().unwrap())
-        }).collect();
-        an.archivos[844] = boundless::movs_nuevos::poner_extras(&an.archivos[844], &pares).expect("tabla");
-        nds.reemplazar("a/0/6/5", &an.escribir()).unwrap();
-        std::fs::write(&a[3], &nds.datos).unwrap();
         return;
     }
     if a.len() < 3 {

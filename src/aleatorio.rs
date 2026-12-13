@@ -633,8 +633,8 @@ fn movs_nuevos(ui: &mut egui::Ui, op: &mut Opciones, juego: Option<Juego>, busca
         nota(
             ui,
             tx(
-                "Rellena huecos vacíos de Boundless con movimientos de generaciones posteriores (Mirada Heladora, Orbes Espectro, Pikaturbo...). Cada uno copia los datos de un movimiento parecido, con su nombre y descripción en el idioma de la ROM. Usan la animación de un movimiento parecido (Pikaturbo, la de Chispa). Solo en Boundless.",
-                "Fills empty Boundless slots with moves from later generations (Freezing Glare, Astral Barrage, Zippy Zap...). Each copies the data of a similar move, with its name and description in the ROM's language. They use the animation of a similar move (Zippy Zap uses Spark's). Boundless only.",
+                "Rellena huecos vacíos de Boundless con movimientos que todavía no trae la versión 1.1.0 (Pikaturbo, Vasta Fuerza, Telatrampa...). Cada uno tiene su nombre y descripción en el idioma de la ROM y usa la animación de un movimiento parecido (Pikaturbo, la de Chispa). Solo en Boundless.",
+                "Fills empty Boundless slots with moves that version 1.1.0 doesn't include yet (Zippy Zap, Expanding Force, Silk Trap...). Each has its name and description in the ROM's language and uses the animation of a similar move (Zippy Zap uses Spark's). Boundless only.",
             ),
         );
         let disponible = juego != Some(Juego::Negro2);

@@ -82,7 +82,7 @@ pub fn mostrar(ui: &mut egui::Ui, sav: &mut Sav, datos: &Datos, idioma: Idioma, 
     ui.horizontal_wrapped(|ui| {
         for (i, b) in BOLSILLOS.iter().enumerate() {
             let usados = sav.mochila[i].iter().filter(|r| r.objeto != 0).count();
-            let t = format!("{}  {}/{}", boundless::i18n::t(b.0), usados, b.2);
+            let t = format!("{}  {}/{}", boundless::i18n::t(b.0), usados, sav.mochila[i].len());
             if ui.selectable_label(est.bolsillo == i, t).clicked() {
                 est.bolsillo = i;
             }

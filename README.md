@@ -58,13 +58,11 @@ español o en inglés: los datos se leen del propio juego. Se guarda una ROM nue
   especial, según su Ataque y Ataque Especial), y
   potencia, precisión, PP y tipo aleatorios.
 - **Añadir más movimientos (experimental, solo Boundless)**: rellena huecos
-  vacíos con 70 movimientos de generaciones posteriores (Mirada Heladora, Orbes
-  Espectro, Pikaturbo, Lanza Glacial...), con nombre y descripción en el idioma
-  de la ROM. Martillo Colosal y Luna Roja no se pueden usar dos veces seguidas,
-  como en los juegos nuevos. Se eligen en una lista con
-  buscador y entran en el reparto de movimientos por nivel, MT y tutores. Cada
-  uno usa la animación de un movimiento parecido (Pikaturbo, la de Chispa);
-  Orbes Espectro tiene una propia que lanza tres orbes.
+  vacíos con 54 movimientos que todavía no trae la versión 1.1.0 (Pikaturbo,
+  Vasta Fuerza, Telatrampa, Canto Encantador...), con nombre y descripción en el
+  idioma de la ROM. Se eligen en una lista con buscador y entran en el reparto de
+  movimientos por nivel, MT y tutores. Cada uno usa la animación de un movimiento
+  parecido (Pikaturbo, la de Chispa).
   Puede dar errores en el juego. En el editor de partidas solo se pueden elegir
   si se activa *Opciones › Movimientos nuevos (experimental)*.
 - **MT/MO y tutores**: movimientos aleatorios en las MT y en los tutores
@@ -243,12 +241,12 @@ lee) y de la traducción. Si cambia la traducción o sale una versión nueva de 
 
 ```powershell
 python herramientas/extraer_datos.py
-python herramientas/extraer_datos.py "..\Boundless Black 2 v1.0.1.nds" "..\Traduccion_ES"
+python herramientas/extraer_datos.py "..\Boundless Black 2 v1.1.0.nds" "..\Traduccion_ES"
 cargo build --release
 ```
 
 Lo que lee:
-- La ROM `../Boundless Black 2 v1.0.1.nds`: `a/0/1/6` (especies), `a/0/2/1`
+- La ROM `../Boundless Black 2 v1.1.0.nds`: `a/0/1/6` (especies), `a/0/2/1`
   (movimientos), `a/0/2/4` (objetos), `a/0/1/7` (experiencia) y `a/0/0/7` (iconos).
 - `../Traduccion_ES/extraido/boundless_en/a002.json`, archivos de texto `0090`
   especies, `0403` movimientos, `0374` habilidades, `0064` objetos, `0027`

@@ -4,10 +4,45 @@ Notas para el futuro: qué necesita el juego para que un movimiento nuevo
 funcione, cómo lo descubrimos (costó bastante) y cómo repetir la
 investigación si algo vuelve a fallar. El código está en `src/movs_nuevos.rs`.
 
+## Qué cambió en la v1.1.0
+
+El creador añadió 86 movimientos, 71 de ellos iguales a los que poníamos
+nosotros: se quitaron de `GRUPO_A` (con sus efectos, animaciones y el parche de
+Martillo Colosal y Luna Roja) para dejar los suyos. Quedan 54. Las posiciones
+fijas de este documento son de la v1.0.9; el randomizer busca las piezas porque
+se movieron:
+
+| | v1.0 a v1.0.9 | v1.1.0 |
+|---|---|---|
+| Módulo de los movimientos (`a/0/6/5`) | archivo 844 | archivo 1016 |
+| Tabla de animaciones: entradas | 113 | 199 (con las 54 son 253; el máximo es 255) |
+| Direcciones de la tabla (en el archivo) | +0x1B1C y +0x1BB4 | +0x2A48 y +0x2AE0 |
+| Dirección de la tabla de efectos | +0x1D08 | +0x2C10 |
+| Módulo de los campos | 846, 39 funciones | 1018, 50 funciones |
+| Función que lee el campo (n.º de entrada) | 22 | 25 |
+| «Subió una estadística este turno» | +0x1850 | +0x203C |
+| Mensajes del texto 18 | 1189 | 1216 (los nuestros van en el 1300) |
+
+`buscar_modulo` encuentra el primer módulo y sus posiciones, y `buscar_puentes`
+las funciones de los campos. Para una versión nueva: `aleatorizar --huella` debe
+dar lo mismo y `aleatorizar --movs`, «54 movimientos»; si sale 0, algo no se
+encontró. Si el creador añade más movimientos, se saltan solos (solo se rellenan
+huecos vacíos), pero hay que quitarlos de `GRUPO_A`.
+
+### MT desde la 96
+
+- Tabla en el ARM9 (detrás del código de Boundless): hasta la v1.0.9, MT96-119,
+  {objeto, movimiento, bit | n.º << 8}; desde la v1.1.0, MT96-194, {objeto,
+  movimiento, n.º, bit}. Los objetos empiezan en el 1024 y los bits en el 101. La
+  última entrada es la MO07.
+- Qué especies las aprenden: archivo «TML1» de `a/0/2/5` (una fila de bits por
+  MT, un bit por especie o forma).
+- En la partida van en el trozo «TMHM» de los datos extra (ver `src/sav.rs`).
+
 ## Resumen: lo que necesita cada movimiento
 
-Boundless tiene 920 huecos de movimiento (uno por número nacional), y 247
-están vacíos (nombre `-----`). Para rellenar uno con el número `N` hacen falta
+Boundless tiene 920 huecos de movimiento (uno por número nacional), y 161
+están vacíos en la v1.1.0 (nombre `-----`). Para rellenar uno con el número `N` hacen falta
 **cuatro** cosas. Si falta cualquiera, el juego falla:
 
 | Qué | Dónde | Si falta |
@@ -193,8 +228,8 @@ Los guiones clásicos de `a/0/6/5` (hasta el 559) empiezan con un u32 (1) y 14
 posiciones de guion (casi siempre 0x3C). Cada orden es un u16 seguido de un
 número **fijo** de parámetros u32. Ese número se sacó del código: la tabla de
 órdenes está en ov168+0x15654 (78 funciones) y se cuenta cuántas veces llama
-cada una a la función que lee un parámetro (0x02015A04). Con esa tabla
-(`ARGS_ORDEN`) se leen bien 557 de los 559 guiones. Órdenes conocidas:
+cada una a la función que lee un parámetro (0x02015A04). Así se
+leen bien 557 de los 559 guiones. Órdenes conocidas:
 
 | Orden | Qué hace |
 |---|---|
@@ -206,24 +241,45 @@ cada una a la función que lee un parámetro (0x02015A04). Con esa tabla
 | 0x38 | espera a que termine todo |
 | 0x4D | fin |
 
-El archivo 560 es una copia de Destructor que no usa nadie, así que ahí va una
-animación propia. Orbes Espectro usa una hecha a partir de Bola Sombra que forma
-y lanza tres orbes seguidos (`orbes_espectro`).
+El archivo 560 es una copia de Destructor que no usa nadie: sirve para una
+animación propia (allí iba la de Orbes Espectro hasta que la añadió el creador).
 
 Los 7 archivos extra sin usar (821 a 833) **no** son animaciones de movimientos
 sin publicar: son de la megaevolución y similares.
-
-## Movimientos que no se pueden usar dos veces seguidas
-
-Martillo Colosal (893) y Luna Roja (901). En ov167+0x1AEF8 está la función
-que dice si un movimiento no se puede elegir (elección, Mofa, Tormento,
-Anulación...). Se encontró buscando el número del mensaje de Tormento (580 del
-texto 18, cargado como `movs r2,#0x91; lsls r2,#2`). Su parte de Tormento
-(+0x1AFF4 a +0x1B036) se reescribe en el mismo espacio para que también valga
-sin Tormento para esos dos movimientos, con un mensaje propio (1192, añadido al
-final del texto 18). Detalles en `parche_dos_seguidas` y `mensaje_dos_seguidas`.
 
 ## Pendiente o ideas
 
 - Más movimientos (grupos B y C): los que necesitan efectos que no tiene ningún
   movimiento clásico requieren código nuevo.
+
+## Efectos programados (codigo/efectos.c)
+
+Estado: comprobado con un intérprete fuera del juego; falta probarlo en el juego.
+
+- El efecto se busca por número de movimiento: al copiar solo los datos de otro
+  movimiento, el efecto se pierde. La tabla de Boundless está en el mismo módulo
+  que la de animaciones (entradas {movimiento, función}).
+- `alias()` en `src/movs_nuevos.rs`: movimientos que hacen lo mismo que otro
+  apuntan a la función de ese.
+- `codigo/efectos.c`: los demás. `python codigo/compilar.py <carpeta con clang y
+  ld.lld>` genera `efectos.bin`, que se incrusta en el programa y se añade al
+  final del código del módulo (que no debe pasar de 0x6000 bytes).
+- Para añadir uno: escribir sus manejadores, ponerlo en `tabla` al final de
+  `efectos.c`, compilar y añadir sus datos a `GRUPO_A`. Si cambia qué funciones
+  del juego se usan, hay que recalcular `HUELLA_MOTOR` con
+  `aleatorizar --huella <rom>` (debe salir igual en todas las versiones).
+- `aleatorizar --movs <rom> <salida> <es|en>` añade los movimientos sin
+  aleatorizar nada.
+
+## Animaciones propias de Boundless
+
+La tercera columna de la tabla de animaciones es un guion de a/0/6/5 (72 bytes,
+número de paquete en +0x3E) que muestra un paquete «B2MA». `ANIMACIONES_BOUNDLESS`
+dice qué movimiento de Boundless presta la suya. Con un tono, se añaden al final
+del narc copias del paquete con la paleta recoloreada (posición en +0x24 y
+tamaño en +0x28 del paquete).
+
+## Diferencias que quedan
+
+- Pedido Listo no tiene efecto extra: depende de Tatsugiri.
+- Fría Acogida y Paisaje Nevado ponen granizo.

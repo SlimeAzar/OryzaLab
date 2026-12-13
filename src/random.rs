@@ -500,6 +500,58 @@ const MOVS_CAMPO: &[u16] = &[15, 19, 57, 70, 127, 291, 148, 91, 100, 230, 249];
 /// Entradas de la tabla de MT del ARM9: MT01-92, MO01-06, MT93-95
 const MT_TOTAL: usize = 101;
 
+/// Objetos que son MT: 01-92, 93-95 y, en Boundless, 96 en adelante (los que
+/// no existen en la versión no tienen nombre).
+fn objetos_mt() -> impl Iterator<Item = u16> {
+    (328..420u16).chain(618..621).chain(1024..1178)
+}
+fn es_obj_mt(o: u16) -> bool {
+    (328..420).contains(&o) || (618..621).contains(&o) || (1024..1178).contains(&o)
+}
+
+/// Una MT de Boundless desde la 96.
+struct MtExtra {
+    /// Posición del movimiento en el ARM9
+    pos: usize,
+    objeto: u16,
+    /// Fila de su compatibilidad en el archivo «TML1»
+    fila: usize,
+}
+
+/// Tabla de las MT de Boundless desde la 96 (acaba con la MO07, que no se
+/// incluye). Hasta la v1.0.9 cada entrada es {objeto, movimiento, bit | n.º << 8}
+/// y desde la v1.1.0 {objeto, movimiento, n.º, bit}. Los bits empiezan en 101.
+fn mts_extra(a9: &[u8], n_movs: usize) -> Vec<MtExtra> {
+    let h = |p: usize| a9.get(p..p + 2).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
+    for paso in [8usize, 6] {
+        let bit = |p: usize| if paso == 8 { h(p + 6) } else { h(p + 4) & 0xFF };
+        for p in (0..a9.len().saturating_sub(200)).step_by(2) {
+            if h(p) != 1024 || h(p + paso) != 1025 {
+                continue;
+            }
+            let v: Vec<MtExtra> = (0..154)
+                .map(|k| (k, p + k * paso))
+                .take_while(|&(k, q)| h(q) == 1024 + k as u16 && bit(q) == 101 + k as u16 && (1..n_movs).contains(&(h(q + 2) as usize)))
+                .map(|(k, q)| MtExtra { pos: q + 2, objeto: h(q), fila: k })
+                .collect();
+            if v.len() >= 20 {
+                return v;
+            }
+        }
+    }
+    Vec::new()
+}
+
+/// Archivo de a/0/2/5 con qué especies aprenden las MT desde la 96: «TML1», n.º
+/// de especies y formas, bytes por fila y una fila de bits por MT (u16 los dos
+/// números; las filas desde el byte 8).
+const TML1: &[u8] = b"TML1";
+/// Bytes de los datos de una especie; detrás se ponen los bits de «TML1»
+/// mientras se aleatoriza la compatibilidad.
+const TAM_PERSONAL: usize = 0x4C;
+const FILAS_TML1: usize = 154;
+const TAM_AMPLIADO: usize = TAM_PERSONAL + FILAS_TML1.div_ceil(8);
+
 /// Tiendas del segundo dependiente (archivo de a/2/8/2, nombre en español e
 /// inglés). Las de Gres, Mayólica, Loza y Chamota venden MT.
 const TIENDAS_SEGUNDAS: &[(usize, &str, &str)] = &[
@@ -1510,6 +1562,11 @@ pub fn aleatorizar(nds: &mut Nds, op: &Opciones, semilla: u64, nacional: &[u16])
     let mut mt_movs: Vec<u16> = Vec::new(); // MT01-95 (sin las MO)
     let mut mo_movs: Vec<u16> = Vec::new();
     let mut pos_mt = None;
+    let mut extra: Vec<MtExtra> = Vec::new(); // MT96 en adelante
+    let mut bolsa = Narc::leer(nds.archivo("a/0/2/5")?)?;
+    let tml1 = bolsa.archivos.iter().position(|f| {
+        f.starts_with(TML1) && f.len() >= 8 && u16le(f, 4) as usize >= n_pers && f.len() >= 8 + FILAS_TML1 * u16le(f, 6) as usize
+    });
     if op.mt_movs || op.mt_compat != ModoMt::SinCambios || op.tutor_movs || op.tutor_compat != ModoMt::SinCambios {
         let a9 = nds.arm9()?;
         if let Some(p) = a9.windows(4).position(|w| w == [0x87, 0x03, 0x88, 0x03]).map(|p| p + 4) {
@@ -1523,6 +1580,10 @@ pub fn aleatorizar(nds: &mut Nds, op: &Opciones, semilla: u64, nacional: &[u16])
                     }
                 }
                 pos_mt = Some(p);
+                if tml1.is_some() {
+                    extra = mts_extra(&a9, n_movs);
+                    mt_movs.extend(extra.iter().map(|e| u16le(&a9, e.pos)));
+                }
             }
         }
         arm9 = Some(a9);
@@ -1605,7 +1666,8 @@ pub fn aleatorizar(nds: &mut Nds, op: &Opciones, semilla: u64, nacional: &[u16])
     ) {
         for &i in orden {
             let Some(p) = d.personal.archivos.get(i) else { continue };
-            if p.len() < 0x4C || ebs(p) == 0 {
+            // El archivo 709 no es una especie: reúne los datos de todas
+            if !(TAM_PERSONAL..=TAM_AMPLIADO).contains(&p.len()) || ebs(p) == 0 {
                 continue;
             }
             let tipos = [p[6], p[7]];
@@ -1639,8 +1701,23 @@ pub fn aleatorizar(nds: &mut Nds, op: &Opciones, semilla: u64, nacional: &[u16])
         }
     }
     if !mt_movs.is_empty() && (op.mt_compat != ModoMt::SinCambios || (op.mt_compat_sanidad && mt_cambiadas) || op.mo_total) {
-        // bit k para MT01-92; las MT93-95 van detrás de las 6 MO
+        // bit k para MT01-92; las MT93-95 van detrás de las 6 MO; las demás, en
+        // «TML1» (se pasan aquí al final de los datos de cada especie)
+        if let Some(t) = tml1 {
+            let t = &bolsa.archivos[t];
+            let ancho = u16le(t, 6) as usize;
+            for (i, p) in d.personal.archivos.iter_mut().enumerate().take(n_pers).filter(|(_, p)| p.len() == TAM_PERSONAL) {
+                p.resize(TAM_AMPLIADO, 0);
+                for fila in 0..FILAS_TML1 {
+                    p[TAM_PERSONAL + fila / 8] |= (t[8 + fila * ancho + i / 8] >> (i % 8) & 1) << (fila % 8);
+                }
+            }
+        }
         let bit_mt = |k: usize| -> Option<(usize, u8)> {
+            if k >= 95 {
+                let f = extra.get(k - 95)?.fila;
+                return Some((TAM_PERSONAL + f / 8, (f % 8) as u8));
+            }
             let b = if k < 92 { k } else { k + 6 };
             Some((0x28 + b / 8, (b % 8) as u8))
         };
@@ -1648,12 +1725,28 @@ pub fn aleatorizar(nds: &mut Nds, op: &Opciones, semilla: u64, nacional: &[u16])
         if op.mo_total || op.mt_compat == ModoMt::Total {
             for i in 1..n_pers {
                 let p = &mut d.personal.archivos[i];
-                if p.len() >= 0x35 && ebs(p) > 0 {
+                if (TAM_PERSONAL..=TAM_AMPLIADO).contains(&p.len()) && ebs(p) > 0 {
                     for b in 92..98 {
                         p[0x28 + b / 8] |= 1 << (b % 8);
                     }
+                    // MO07: la última fila de «TML1»
+                    if p.len() == TAM_AMPLIADO {
+                        p[TAM_PERSONAL + (FILAS_TML1 - 1) / 8] |= 1 << ((FILAS_TML1 - 1) % 8);
+                    }
                 }
             }
+        }
+        if let Some(t) = tml1 {
+            let t = &mut bolsa.archivos[t];
+            let ancho = u16le(t, 6) as usize;
+            for (i, p) in d.personal.archivos.iter_mut().enumerate().take(n_pers).filter(|(_, p)| p.len() == TAM_AMPLIADO) {
+                for fila in 0..FILAS_TML1 {
+                    let b = &mut t[8 + fila * ancho + i / 8];
+                    *b = *b & !(1 << (i % 8)) | (p[TAM_PERSONAL + fila / 8] >> (fila % 8) & 1) << (i % 8);
+                }
+                p.truncate(TAM_PERSONAL);
+            }
+            nds.reemplazar("a/0/2/5", &bolsa.escribir())?;
         }
     }
     if mt_cambiadas {
@@ -1666,6 +1759,9 @@ pub fn aleatorizar(nds: &mut Nds, op: &Opciones, semilla: u64, nacional: &[u16])
                 put16(a9, p + k * 2, mt_movs[k2]);
                 k2 += 1;
             }
+            for (e, &m) in extra.iter().zip(&mt_movs[k2..]) {
+                put16(a9, e.pos, m);
+            }
         }
         // Descripción de cada MT = descripción de su movimiento nueva
         if let (Some(desc_obj), Some(desc_mov)) = (
@@ -1674,7 +1770,11 @@ pub fn aleatorizar(nds: &mut Nds, op: &Opciones, semilla: u64, nacional: &[u16])
         ) {
             let mut desc = desc_obj;
             for (k, &m) in mt_movs.iter().enumerate() {
-                let obj = if k < 92 { 328 + k } else { 618 + k - 92 };
+                let obj = match k {
+                    0..=91 => 328 + k,
+                    92..=94 => 618 + k - 92,
+                    _ => extra[k - 95].objeto as usize,
+                };
                 if let (Some(dm), true) = (desc_mov.get(m as usize), obj < desc.len()) {
                     desc[obj] = dm.clone();
                 }
@@ -1682,6 +1782,19 @@ pub fn aleatorizar(nds: &mut Nds, op: &Opciones, semilla: u64, nacional: &[u16])
             let nuevo = crate::rom::escribir_textos(&d.txt.archivos[63], &desc);
             d.txt.archivos[63] = nuevo;
             d.txt_cambiado = true;
+        }
+        // Menú de la tienda que vende MT con su movimiento: «TM68 Giga Impact  20,000»
+        if let Some(mut historia) = nds.archivo("a/0/0/3").ok().and_then(|x| Narc::leer(x).ok()) {
+            if let Some(mut menu) = historia.archivos.get(TEXTO_MENU_MT).and_then(|f| crate::rom::textos_crudos(f)) {
+                let mut n = 0;
+                for c in menu.iter_mut() {
+                    n += nombre_mt_menu(c, &mt_movs, &d.movs_n) as usize;
+                }
+                if n > 0 {
+                    historia.archivos[TEXTO_MENU_MT] = crate::rom::escribir_textos(&historia.archivos[TEXTO_MENU_MT], &menu);
+                    nds.reemplazar("a/0/0/3", &historia.escribir())?;
+                }
+            }
         }
         for (k, &m) in mt_movs.iter().enumerate() {
             log_mt += &format!("  {} {:02}: {}\n", tx("MT", "TM"), k + 1, d.movs_n.get(m as usize).map(|s| s.as_str()).unwrap_or("?"));
@@ -1757,7 +1870,7 @@ pub fn aleatorizar(nds: &mut Nds, op: &Opciones, semilla: u64, nacional: &[u16])
             }
         }
         let actual = |h: &(usize, usize), d: &Datos5| u16le(&d.scripts.archivos[h.0], h.1);
-        let es_mt = |o: u16| (328..420).contains(&o) || (618..621).contains(&o);
+        let es_mt = es_obj_mt;
         // Se cambian los objetos normales; MT, objetos clave, megapiedras y Orbes Pase se quedan
         let normales: Vec<usize> = (0..huecos.len())
             .filter(|&k| {
@@ -1799,7 +1912,7 @@ pub fn aleatorizar(nds: &mut Nds, op: &Opciones, semilla: u64, nacional: &[u16])
                 let valido = |o: u16| (o as usize) < n_obj && !d.objetos_n[o as usize].is_empty() && !d.objetos_n[o as usize].starts_with('?');
                 let mut megas_disp: Vec<u16> = lista_megas.iter().copied().filter(|o| !presentes.contains(o)).collect();
                 let mut mts_disp: Vec<u16> = if op.obj_mts {
-                    (328..420u16).chain(618..621).filter(|&o| valido(o) && !presentes.contains(&o)).collect()
+                    objetos_mt().filter(|&o| valido(o) && !presentes.contains(&o)).collect()
                 } else {
                     Vec::new()
                 };
@@ -1876,11 +1989,11 @@ pub fn aleatorizar(nds: &mut Nds, op: &Opciones, semilla: u64, nacional: &[u16])
     // (0-5) y las tiendas especiales (20-26) no cambian.
     if op.tiendas || op.tiendas_mt {
         let mut tnarc = Narc::leer(nds.archivo("a/2/8/2")?)?;
-        let es_mt = |o: u16| (328..420).contains(&o) || (618..621).contains(&o);
+        let es_mt = es_obj_mt;
         let valido = |o: u16| (o as usize) < n_obj && !d.objetos_n[o as usize].is_empty() && !d.objetos_n[o as usize].starts_with('?');
         // Sin Cartas (Boundless les quitó el nombre), Master Ball ni Caramelos Raros
         let surtido: Vec<u16> = reparto.iter().copied().filter(|&o| !(137..=148).contains(&o) && o != 1 && o != 50).collect();
-        let mut mts_disp: Vec<u16> = (328..420u16).chain(618..621).filter(|&o| valido(o)).collect();
+        let mut mts_disp: Vec<u16> = objetos_mt().filter(|&o| valido(o)).collect();
         let mut cambiadas = 0;
         for &(f, es, en) in TIENDAS_SEGUNDAS {
             let Some(a) = tnarc.archivos.get_mut(f) else { continue };
@@ -2567,6 +2680,24 @@ fn mochila_entrenadores(nds: &mut Nds) -> Result<bool, String> {
         nds.escribir_overlay(OV, &ov)?;
     }
     Ok(true)
+}
+
+/// Archivo de a/0/0/3 con el menú de la tienda que vende MT con su movimiento.
+const TEXTO_MENU_MT: usize = 692;
+
+/// «TM68 Giga Impact  20,000»: cambia el nombre por el del movimiento que lleva
+/// ahora la MT. `false` si la línea no tiene esa forma.
+fn nombre_mt_menu(c: &mut Vec<u16>, mt_movs: &[u16], nombres: &[String]) -> bool {
+    let t: Vec<char> = c.iter().map(|&x| char::from_u32(x as u32).unwrap_or('\u{FFFD}')).collect();
+    if !(t.starts_with(&['T', 'M']) || t.starts_with(&['M', 'T'])) {
+        return false;
+    }
+    let Some(ini) = t.iter().position(|&x| x == ' ').map(|p| p + 1) else { return false };
+    let Ok(num) = t[2..ini - 1].iter().collect::<String>().parse::<usize>() else { return false };
+    let Some(fin) = t.windows(2).position(|w| w == [' ', ' ']).filter(|&f| f > ini) else { return false };
+    let Some(nuevo) = num.checked_sub(1).and_then(|k| mt_movs.get(k)).and_then(|&m| nombres.get(m as usize)) else { return false };
+    c.splice(ini..fin, nuevo.encode_utf16());
+    true
 }
 
 /// Cambia en una cadena cruda (u16) la primera aparición de `viejo` por `nuevo`.
