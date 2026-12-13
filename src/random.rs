@@ -28,7 +28,7 @@ fn put16(d: &mut [u8], o: usize, v: u16) {
 pub struct Azar(u64);
 impl Azar {
     pub fn new(semilla: u64) -> Azar {
-        Azar(semilla ^ 0x9E37_79B9_7F4A_7C15 | 1)
+        Azar(semilla ^ 0x9E37_79B9_7F4A_7C15)
     }
     pub fn sig(&mut self) -> u64 {
         // splitmix64
@@ -242,6 +242,8 @@ pub struct Opciones {
     pub obj_mt_pct: u8,
     /// Objetos que llevan los Pokémon salvajes
     pub objetos_salvajes: bool,
+    /// Mochila activa contra entrenadores en modo Normal y Reto (Boundless)
+    pub mochila_entrenadores: bool,
     /// Tiendas del segundo dependiente de los Centros Pokémon
     pub tiendas: bool,
     /// También las del segundo dependiente que vende MT (cambian por otras MT)
@@ -275,6 +277,10 @@ pub struct Opciones {
     pub intercambios: ModoIntercambios,
     pub inter_ivs: bool,
     pub inter_objetos: bool,
+    /// Ni el que te dan ni el que piden puede ser legendario o singular
+    pub inter_sin_legendarios: bool,
+    /// El que piden, de fuerza parecida al original
+    pub inter_similar: bool,
     pub dificultad: Dificultad,
 }
 
@@ -323,6 +329,7 @@ impl Default for Opciones {
             obj_mts: false,
             obj_mt_pct: 3,
             objetos_salvajes: false,
+            mochila_entrenadores: false,
             tiendas: false,
             tiendas_mt: false,
             entrenadores: true,
@@ -345,6 +352,8 @@ impl Default for Opciones {
             intercambios: ModoIntercambios::SinCambios,
             inter_ivs: false,
             inter_objetos: false,
+            inter_sin_legendarios: true,
+            inter_similar: false,
             dificultad: Dificultad::Normal,
         }
     }
@@ -1908,6 +1917,13 @@ pub fn aleatorizar(nds: &mut Nds, op: &Opciones, semilla: u64, nacional: &[u16])
         }
         log_obj += &tf!("  Tiendas del segundo dependiente cambiadas: {cambiadas}\n", "  Second clerk shops changed: {cambiadas}\n");
     }
+    if op.mochila_entrenadores && d.juego == Juego::Boundless {
+        log_obj += if mochila_entrenadores(nds)? {
+            tx("  Mochila activa contra entrenadores en cualquier modo\n", "  Bag enabled in Trainer battles on any mode\n")
+        } else {
+            tx("  (No se pudo activar la Mochila contra entrenadores: versión de Boundless desconocida)\n", "  (Couldn't enable the Bag in Trainer battles: unknown Boundless version)\n")
+        };
+    }
 
     // --- Lista de especies para elegir ---
     let mut pool = Vec::new();
@@ -2396,11 +2412,11 @@ pub fn aleatorizar(nds: &mut Nds, op: &Opciones, semilla: u64, nacional: &[u16])
                 let mut nd = dado;
                 let mut np = pedido;
                 if op.intercambios != ModoIntercambios::SinCambios {
-                    nd = ctx.elegir(&mut az, dado, 0, false, true, false);
+                    nd = ctx.elegir(&mut az, dado, 0, false, op.inter_sin_legendarios, false);
                     t[4..8].copy_from_slice(&(nd as u32).to_le_bytes());
                     t[8..12].copy_from_slice(&0u32.to_le_bytes());
                     if op.intercambios == ModoIntercambios::Ambos && pedido > 0 && (pedido as usize) <= n_especies {
-                        np = ctx.elegir(&mut az, pedido, 0, false, true, false);
+                        np = ctx.elegir(&mut az, pedido, 0, op.inter_similar, op.inter_sin_legendarios, false);
                         t[0x5C..0x60].copy_from_slice(&(np as u32).to_le_bytes());
                     }
                 }
@@ -2519,6 +2535,40 @@ pub fn aleatorizar(nds: &mut Nds, op: &Opciones, semilla: u64, nacional: &[u16])
     Ok(log)
 }
 
+/// Boundless oscurece la Mochila contra entrenadores salvo en modo Fácil: el
+/// botón (overlay 168) llama a una función suya que, además de la comprobación
+/// de Negro 2, mira la dificultad de la partida. Se vuelve a llamar a la
+/// función original de Negro 2 (ov167 0x0219DB28), que solo la bloquea en el
+/// Metro Batalla y en combates por conexión. Devuelve false si el código no es
+/// el esperado (no se toca nada).
+fn mochila_entrenadores(nds: &mut Nds) -> Result<bool, String> {
+    const OV: u32 = 168;
+    const POS: usize = 0x28B6;
+    const RAM_OV: u32 = 0x021D_DA60;
+    const ORIGINAL: u32 = 0x0219_DB28;
+    const ANTES: [u8; 6] = [0x08, 0x58, 0x00, 0x28, 0x02, 0xD0];
+    const DESPUES: [u8; 6] = [0x02, 0x1C, 0x10, 0x1C, 0x08, 0xBD];
+    let mut ov = nds.overlay(OV)?;
+    if ov.len() < POS + 10 || ov[POS - 6..POS] != ANTES || ov[POS + 4..POS + 10] != DESPUES {
+        return Ok(false);
+    }
+    // BL de Thumb desde la posición del botón hasta la función original
+    let off = (ORIGINAL as i64 - (RAM_OV as i64 + POS as i64 + 4)) >> 1;
+    let h = 0xF000u16 | ((off >> 11) as u16 & 0x7FF);
+    let l = 0xF800u16 | (off as u16 & 0x7FF);
+    let h0 = u16le(&ov, POS);
+    let l0 = u16le(&ov, POS + 2);
+    if h0 & 0xF800 != 0xF000 || l0 & 0xF800 != 0xF800 {
+        return Ok(false);
+    }
+    if (h0, l0) != (h, l) {
+        put16(&mut ov, POS, h);
+        put16(&mut ov, POS + 2, l);
+        nds.escribir_overlay(OV, &ov)?;
+    }
+    Ok(true)
+}
+
 /// Cambia en una cadena cruda (u16) la primera aparición de `viejo` por `nuevo`.
 fn reemplazar_crudo(c: &mut Vec<u16>, viejo: &str, nuevo: &str) -> bool {
     let v: Vec<u16> = viejo.encode_utf16().collect();
@@ -2532,5 +2582,16 @@ fn reemplazar_crudo(c: &mut Vec<u16>, viejo: &str, nuevo: &str) -> bool {
             true
         }
         None => false,
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn semillas_seguidas_distintas() {
+        let v: std::collections::HashSet<u64> = (0..1000).map(|s| Azar::new(s).sig()).collect();
+        assert_eq!(v.len(), 1000);
     }
 }

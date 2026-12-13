@@ -49,7 +49,8 @@ español o en inglés: los datos se leen del propio juego. Se guarda una ROM nue
   jugar desmarcando *Ocultos*); legendarios y Pokémon de regalo o del mapa
   aleatorios (legendario por legendario, totalmente aleatorios o de fuerza
   parecida) con cambio de nivel; intercambios con el Pokémon dado (o los dos)
-  aleatorio, IV y objeto aleatorios.
+  aleatorio, IV y objeto aleatorios, sin legendarios y, si quieres, pidiendo un
+  Pokémon parecido en fuerza al original.
 - **Movimientos**: movimientos aleatorios con probabilidad configurable de que
   sean de su tipo (STAB), sin movimientos de daño fijo ni KO directo, un mínimo
   configurable de ataques que hacen daño y de ataques de su tipo entre los 4 que
@@ -88,6 +89,8 @@ español o en inglés: los datos se leen del propio juego. Se guarda una ROM nue
 - **Tiendas**: objetos aleatorios en el segundo dependiente de cada Centro
   Pokémon (y, si quieres, otras MT en los que venden MT). El dependiente
   principal y las demás tiendas no cambian.
+- **Mochila** (solo Boundless): se puede usar contra entrenadores también en
+  modo Normal y Reto, no solo en Fácil.
 - **Dificultad**: *Normal*, *Difícil* o *Personalizada*. Según las medallas
   limita la suma de estadísticas base (mínima y máxima) por tramo, desde qué
   tramo solo salen evoluciones finales y la potencia máxima de los ataques que se

@@ -537,6 +537,10 @@ fn iniciales(ui: &mut egui::Ui, op: &mut Opciones, info: Option<&InfoRom>, ocult
                 ui.radio_value(&mut op.intercambios, ModoIntercambios::SoloDados, tx("Aleatorizar solo el que te dan", "Randomize given Pokémon only"));
                 ui.radio_value(&mut op.intercambios, ModoIntercambios::Ambos, tx("Aleatorizar el que te dan y el que piden", "Randomize both requested and given"));
                 ui.add_enabled_ui(op.intercambios != ModoIntercambios::SinCambios, |ui| {
+                    ui.checkbox(&mut op.inter_sin_legendarios, tx("Sin legendarios ni singulares", "No legendaries or mythicals"));
+                    ui.add_enabled_ui(op.intercambios == ModoIntercambios::Ambos, |ui| {
+                        ui.checkbox(&mut op.inter_similar, tx("El que piden, parecido en fuerza al original (±10 %)", "Requested Pokémon of similar strength to the original (±10%)"));
+                    });
                     ui.checkbox(&mut op.inter_ivs, tx("IV aleatorios", "Random IVs"));
                     ui.checkbox(&mut op.inter_objetos, tx("Objeto aleatorio", "Random held item"));
                 });
@@ -778,6 +782,18 @@ fn entrenadores(ui: &mut egui::Ui, op: &mut Opciones, juego: Option<Juego>) {
                     tx(
                         "Baya que reduce un ataque si tiene una debilidad x4, Mineral Evolutivo si aún evoluciona, Cinta o Gafas Elección según ataque físico o especial, Vidasfera, Banda Focus, Restos, Chaleco Asalto... Sin repetir objeto en el equipo y sin quitar las megapiedras.",
                         "A resist berry for a 4x weakness, Eviolite if it can still evolve, Choice Band or Specs for physical or special attackers, Life Orb, Focus Sash, Leftovers, Assault Vest... No repeated items in a team and megastones are kept.",
+                    ),
+                );
+            });
+            bloque(ui, tx("Mochila", "Bag"), |ui| {
+                ui.add_enabled_ui(juego != Some(Juego::Negro2), |ui| {
+                    ui.checkbox(&mut op.mochila_entrenadores, tx("Mochila contra entrenadores en modo Normal y Reto", "Bag in Trainer battles on Normal and Challenge Mode"));
+                });
+                nota(
+                    ui,
+                    tx(
+                        "Boundless solo deja usar la Mochila contra entrenadores en modo Fácil. Con esta opción se puede usar en cualquier modo, como en Negro 2. Solo en Boundless.",
+                        "Boundless only lets you use the Bag in Trainer battles on Easy Mode. With this option it works on any mode, like in Black 2. Boundless only.",
                     ),
                 );
             });

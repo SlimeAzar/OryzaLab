@@ -60,6 +60,13 @@ fn main() {
         }
         return;
     }
+    if a.len() == 5 && a[1] == "--volcar" {
+        // Guarda el ARM9 o un overlay descomprimido: aleatorizar --volcar <rom> <arm9|n> <salida>
+        let nds = Nds::abrir(std::fs::read(&a[2]).expect("ROM")).expect("ROM");
+        let d = if a[3] == "arm9" { nds.arm9().unwrap() } else { nds.overlay(a[3].parse().unwrap()).unwrap() };
+        std::fs::write(&a[4], d).unwrap();
+        return;
+    }
     if a.len() == 4 && a[1] == "--buscar" {
         // Busca un texto en todos los archivos de a/0/0/2: aleatorizar --buscar <rom> <texto>
         let nds = Nds::abrir(std::fs::read(&a[2]).expect("ROM")).expect("ROM");
@@ -125,6 +132,11 @@ fn main() {
         op = Opciones::default();
         op.tiendas = true;
         op.tiendas_mt = true;
+    }
+    op.mochila_entrenadores = true;
+    if std::env::var("SOLO_MOCHILA").is_ok() {
+        op = Opciones::default();
+        op.mochila_entrenadores = true;
     }
     let log = aleatorizar(&mut nds, &op, semilla, &nacional).expect("aleatorizar");
     std::fs::write(&a[2], &nds.datos).expect("escribir");
