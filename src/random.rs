@@ -651,7 +651,7 @@ struct Datos5 {
     txt: Narc,
     scripts_cambiados: bool,
     txt_cambiado: bool,
-    n_habilidades: usize,
+    habilidades_n: Vec<String>,
     n_tipos: u8,
 }
 
@@ -669,7 +669,7 @@ impl Datos5 {
             especies_n: t(90),
             movs_n: t(403),
             objetos_n: t(64),
-            n_habilidades: t(374).len(),
+            habilidades_n: t(374),
             personal: Narc::leer(nds.archivo("a/0/1/6")?)?,
             aprende: Narc::leer(nds.archivo("a/0/1/8")?)?,
             evol: Narc::leer(nds.archivo("a/0/1/9")?)?,
@@ -1339,14 +1339,31 @@ pub fn aleatorizar(nds: &mut Nds, op: &Opciones, semilla: u64, nacional: &[u16])
     // --- Habilidades ---
     if op.habilidades {
         let max_hab = match d.juego {
-            Juego::Negro2 => 164.min(d.n_habilidades.saturating_sub(1)),
-            Juego::Boundless => d.n_habilidades.saturating_sub(1),
+            Juego::Negro2 => 164.min(d.habilidades_n.len().saturating_sub(1)),
+            Juego::Boundless => d.habilidades_n.len().saturating_sub(1),
         } as u16;
+        // Boundless tiene huecos sin habilidad («--»): salen en blanco en el juego
+        let con_nombre: Vec<u16> = (1..=max_hab)
+            .filter(|&h| {
+                let n = d.habilidades_n[h as usize].trim();
+                !n.is_empty() && !n.starts_with('-') && !(op.sin_superguarda && h == SUPERGUARDA)
+            })
+            .collect();
+        if con_nombre.is_empty() {
+            return Err(tx("No se pudo leer la lista de habilidades de la ROM.", "Couldn't read the ROM's ability list.").into());
+        }
         let elegir_hab = |az: &mut Azar| loop {
             let h = 1 + az.hasta(max_hab as usize) as u16;
-            if !(op.sin_superguarda && h == SUPERGUARDA) {
+            if op.sin_superguarda && h == SUPERGUARDA {
+                continue;
+            }
+            if con_nombre.contains(&h) {
                 break h;
             }
+            // Un hueco se cambia con un sorteo aparte, sin gastar números del
+            // principal: así la misma semilla sigue dando el resto de la ROM igual
+            let mut aparte = Azar(az.0 ^ 0x4841_4249_4C49_4441);
+            break con_nombre[aparte.hasta(con_nombre.len())];
         };
         let leer_hab = |p: &[u8]| -> [u16; 3] {
             let mut h = [p[0x18] as u16, p[0x19] as u16, p[0x1A] as u16];
