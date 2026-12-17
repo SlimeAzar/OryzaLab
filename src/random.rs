@@ -240,6 +240,8 @@ pub struct Opciones {
     pub obj_mts: bool,
     /// Probabilidad (0-100) de que cada objeto aleatorio del suelo sea una MT
     pub obj_mt_pct: u8,
+    /// Objetos que entregan los NPC (nunca los de la historia)
+    pub objetos_npc: Modo3,
     /// Objetos que llevan los Pokémon salvajes
     pub objetos_salvajes: bool,
     /// Mochila activa contra entrenadores en modo Normal y Reto (Boundless)
@@ -328,6 +330,7 @@ impl Default for Opciones {
             obj_mega_pct: 3,
             obj_mts: false,
             obj_mt_pct: 3,
+            objetos_npc: Modo3::SinCambios,
             objetos_salvajes: false,
             mochila_entrenadores: false,
             tiendas: false,
@@ -551,6 +554,114 @@ const TML1: &[u8] = b"TML1";
 const TAM_PERSONAL: usize = 0x4C;
 const FILAS_TML1: usize = 154;
 const TAM_AMPLIADO: usize = TAM_PERSONAL + FILAS_TML1.div_ceil(8);
+
+// ---------------------------------------------------------------------------
+// Objetos que entregan los NPC
+// ---------------------------------------------------------------------------
+/// Objetos que no se quitan nunca a un NPC aunque tengan precio: Poké Ball (las
+/// del principio), partes (72-75) y Escama Corazón (pagan movimientos), fósiles,
+/// Repartir Experiencia, Huevo Suerte, Flecha Venenosa (la pide un entrenador) y
+/// Orbe Pase.
+const NPC_INTOCABLES: &[u16] = &[4, 72, 73, 74, 75, 93, 99, 100, 101, 102, 103, 104, 105, 216, 231, 245, 572, 573, 575];
+/// Regalos que usan una rutina que también sirve para vender: (archivo, rutina,
+/// objeto). Los demás de esas rutinas son compras y no se tocan.
+const NPC_SUELTOS: &[(usize, u16, u16)] = &[(52, 2806, 31), (52, 2806, 32), (498, 2801, 33), (516, 2806, 7), (638, 2801, 109), (810, 2802, 277), (1048, 2806, 577), (1060, 2806, 577)];
+
+struct RegaloNpc {
+    archivo: usize,
+    objeto: u16,
+    /// Da más de una unidad
+    varios: bool,
+    /// Sitios del script con el objeto: donde se da y donde se mira si cabe
+    posiciones: Vec<usize>,
+}
+
+/// Objetos que algún script quita (0xB6) o comprueba si se tienen (0xB8). El
+/// Agua Fresca queda fuera: se compra en las máquinas.
+fn objetos_pedidos(scripts: &[Vec<u8>]) -> std::collections::HashSet<u16> {
+    let mut r = std::collections::HashSet::new();
+    for s in scripts {
+        for p in 0..s.len().saturating_sub(7) {
+            if matches!(u16le(s, p), 0xB6 | 0xB8) && cantidad_valida(u16le(s, p + 4)) && es_variable(u16le(s, p + 6)) {
+                r.insert(u16le(s, p + 2));
+            }
+        }
+    }
+    r.remove(&30);
+    r
+}
+fn es_variable(v: u16) -> bool {
+    (0x8000..0x8060).contains(&v)
+}
+fn cantidad_valida(v: u16) -> bool {
+    (1..100).contains(&v) || es_variable(v)
+}
+
+/// Busca en los scripts (a/0/5/6) los regalos con un objeto fijo. El juego guarda
+/// el objeto en la variable 0x8000 y la cantidad en la 0x8001 (órdenes 0x28 o
+/// 0x2A) y llama a una rutina (0x1C): 2805, o 2800 con los mensajes en las
+/// variables 0x8002-0x8005. El mismo objeto en el mismo script es un solo regalo.
+fn regalos_npc(scripts: &[Vec<u8>]) -> Vec<RegaloNpc> {
+    let mut r: Vec<RegaloNpc> = Vec::new();
+    for (archivo, s) in scripts.iter().enumerate() {
+        let inicio = r.len();
+        let pone = |p: usize, var: u16| p + 6 <= s.len() && matches!(u16le(s, p), 0x28 | 0x2A) && u16le(s, p + 2) == var;
+        for p in 0..s.len().saturating_sub(15) {
+            if !pone(p, 0x8000) || !pone(p + 6, 0x8001) {
+                continue;
+            }
+            let (objeto, cantidad) = (u16le(s, p + 4), u16le(s, p + 10));
+            if !(1..0x4000).contains(&objeto) || !(1..100).contains(&cantidad) {
+                continue;
+            }
+            let mut q = p + 12;
+            let mensajes = (0x8002..=0x8005).all(|v| {
+                let si = pone(q, v);
+                q += 6;
+                si
+            });
+            let rutina = if mensajes && q + 8 <= s.len() && u16le(s, q) == 0xCC && u16le(s, q + 4) == 0x1C {
+                u16le(s, q + 6)
+            } else if u16le(s, p + 12) == 0x1C {
+                u16le(s, p + 14)
+            } else {
+                continue;
+            };
+            if !matches!((mensajes, rutina), (true, 2800) | (false, 2805)) && !NPC_SUELTOS.contains(&(archivo, rutina, objeto)) {
+                continue;
+            }
+            match r[inicio..].iter_mut().find(|x| x.objeto == objeto) {
+                Some(x) => {
+                    x.varios |= cantidad > 1;
+                    x.posiciones.push(p + 4);
+                }
+                None => r.push(RegaloNpc { archivo, objeto, varios: cantidad > 1, posiciones: vec![p + 4] }),
+            }
+        }
+        // «¿Cabe en la Mochila?» (0xB7) del mismo objeto
+        for x in r[inicio..].iter_mut() {
+            for p in 0..s.len().saturating_sub(7) {
+                if u16le(s, p) == 0xB7 && u16le(s, p + 2) == x.objeto && cantidad_valida(u16le(s, p + 4)) && es_variable(u16le(s, p + 6)) {
+                    x.posiciones.push(p + 2);
+                }
+            }
+        }
+    }
+    r
+}
+
+/// Nombre del lugar de cada archivo de scripts, según la tabla de zonas (a/0/1/2).
+fn lugares_por_script(nds: &Nds, txt: &Narc) -> Option<HashMap<usize, String>> {
+    let zonas = Narc::leer(nds.archivo("a/0/1/2").ok()?).ok()?;
+    let nombres = textos(txt.archivos.get(109)?);
+    let mut r = HashMap::new();
+    for z in zonas.archivos.first()?.chunks_exact(48) {
+        if let Some(n) = nombres.get((u16le(z, 26) & 0x3FF) as usize) {
+            r.entry(u16le(z, 6) as usize).or_insert_with(|| n.clone());
+        }
+    }
+    Some(r)
+}
 
 /// Tiendas del segundo dependiente (archivo de a/2/8/2, nombre en español e
 /// inglés). Las de Gres, Mayólica, Loza y Chamota venden MT.
@@ -1982,6 +2093,60 @@ pub fn aleatorizar(nds: &mut Nds, op: &Opciones, semilla: u64, nacional: &[u16])
             huecos.len(),
             nuevos.len(),
             mts.len()
+        );
+    }
+    // --- Objetos que entregan los NPC ---
+    if op.objetos_npc != Modo3::SinCambios {
+        // Sorteo aparte: activar esta opción no cambia el resto de la ROM
+        let mut aparte = Azar(az.0 ^ 0x4F42_4A5F_4E50_4331);
+        let pedidos = objetos_pedidos(&d.scripts.archivos);
+        let se_cambia = |o: u16| {
+            (o as usize) < n_obj
+                && matches!(bolsillo(o), 0 | 1 | 3)
+                && precio(o) > 0
+                && !es_megapiedra(o)
+                && !es_obj_mt(o)
+                && !NPC_INTOCABLES.contains(&o)
+                && !pedidos.contains(&o)
+        };
+        let mut regalos: Vec<RegaloNpc> = regalos_npc(&d.scripts.archivos);
+        let total = regalos.len();
+        regalos.retain(|r| se_cambia(r.objeto));
+        // Los lotes (5 bayas, 10 Balls...) solo se cambian por cosas baratas que se gastan
+        let sueltos: Vec<u16> = reparto.iter().copied().filter(|&o| o != 575).collect();
+        let lotes: Vec<u16> = sueltos.iter().copied().filter(|&o| (matches!(bolsillo(o), 1 | 3) || (1..=15).contains(&o)) && precio(o) <= 120).collect();
+        let (de_lote, de_uno): (Vec<usize>, Vec<usize>) = (0..regalos.len()).partition(|&k| regalos[k].varios);
+        let mut nuevos = vec![0u16; regalos.len()];
+        for (cuales, posibles) in [(de_uno, &sueltos), (de_lote, &lotes)] {
+            if op.objetos_npc == Modo3::Mezclar {
+                let mut v: Vec<u16> = cuales.iter().map(|&k| regalos[k].objeto).collect();
+                for k in (1..v.len()).rev() {
+                    v.swap(k, aparte.hasta(k + 1));
+                }
+                for (&k, o) in cuales.iter().zip(v) {
+                    nuevos[k] = o;
+                }
+            } else {
+                for &k in &cuales {
+                    nuevos[k] = aparte.de(posibles).copied().unwrap_or(regalos[k].objeto);
+                }
+            }
+        }
+        let lugares = lugares_por_script(nds, &d.txt).unwrap_or_default();
+        let nom = |o: u16| d.objetos_n.get(o as usize).cloned().unwrap_or_else(|| format!("#{o}"));
+        for (r, &o) in regalos.iter().zip(&nuevos) {
+            for &pos in &r.posiciones {
+                put16(&mut d.scripts.archivos[r.archivo], pos, o);
+            }
+            let lugar = lugares.get(&r.archivo).map(|x| x.as_str()).unwrap_or("?");
+            log_obj += &format!("  {} {lugar}: {} -> {}\n", tx("NPC en", "NPC in"), nom(r.objeto), nom(o));
+        }
+        d.scripts_cambiados |= !regalos.is_empty();
+        log_obj += &tf!(
+            "  Objetos de NPC cambiados: {} (se quedan igual {}: objetos clave, MT, megapiedras y los que pide algún evento)\n",
+            "  NPC items changed: {} (left as they were {}: key items, TMs, megastones and those some event asks for)\n",
+            regalos.len(),
+            total - regalos.len()
         );
     }
     if op.objetos_salvajes && !reparto.is_empty() {

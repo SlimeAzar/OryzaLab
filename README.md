@@ -84,6 +84,10 @@ español o en inglés: los datos se leen del propio juego. Se guarda una ROM nue
   Pokémon salvajes. Con objetos aleatorios también pueden salir MT y, en
   Boundless, megapiedras, cada una con la probabilidad que elijas y sin
   repetirse. Los objetos clave no cambian.
+- **Objetos que dan los NPC**: mezclados o aleatorios. No cambian los objetos
+  clave, las MT y MO, las megapiedras, los fósiles, las primeras Poké Balls ni
+  nada que pida algún evento (se mira en los scripts de la ROM). El archivo de
+  cambios dice qué da cada uno y dónde.
 - **Tiendas**: objetos aleatorios en el segundo dependiente de cada Centro
   Pokémon (y, si quieres, otras MT en los que venden MT). El dependiente
   principal y las demás tiendas no cambian.

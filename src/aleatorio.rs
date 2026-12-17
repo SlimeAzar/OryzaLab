@@ -872,6 +872,17 @@ fn objetos(ui: &mut egui::Ui, op: &mut Opciones, juego: Option<Juego>) {
             });
         },
         |ui, op| {
+            bloque(ui, tx("Objetos que dan los NPC", "Items from NPCs"), |ui| {
+                modo3(ui, &mut op.objetos_npc);
+                nota(
+                    ui,
+                    tx(
+                        "Lo que te regala la gente (pociones, bayas, Balls, objetos equipables...). No cambian los objetos clave, las MT y MO, las megapiedras, los fósiles, las primeras Poké Balls ni nada que pida algún evento. Los que dan varias unidades se cambian por pociones, bayas o Balls.",
+                        "What people give you (potions, berries, Balls, held items...). Key items, TMs and HMs, megastones, fossils, the first Poké Balls and anything an event asks for don't change. Gifts of several units are swapped for potions, berries or Balls.",
+                    ),
+                );
+                nota(ui, tx("El diálogo del NPC puede seguir hablando del objeto original; el aviso de «obtenido» dice el de verdad.", "The NPC may still talk about the original item; the \"obtained\" message shows the real one."));
+            });
             bloque(ui, tx("Objetos de los Pokémon salvajes", "Wild Pokémon held items"), |ui| {
                 ui.checkbox(&mut op.objetos_salvajes, tx("Objetos aleatorios", "Random held items"));
                 nota(ui, tx("Solo en las especies que ya llevaban algún objeto.", "Only on species that already held an item."));

@@ -135,6 +135,9 @@ fn main() {
     op.inter_ivs = true;
     op.tiendas = true;
     op.tiendas_mt = true;
+    // Objetos de NPC: OBJ_NPC=1 aleatorios, OBJ_NPC=mezclar
+    let npc = std::env::var("OBJ_NPC").ok().map(|v| if v == "mezclar" { boundless::random::Modo3::Mezclar } else { boundless::random::Modo3::Aleatorio });
+    op.objetos_npc = npc.unwrap_or(boundless::random::Modo3::SinCambios);
     if std::env::var("SOLO_TIENDAS").is_ok() {
         // Solo las tiendas, para probar con una ROM ya preparada
         op = Opciones::default();
@@ -145,6 +148,13 @@ fn main() {
     if std::env::var("SOLO_MOCHILA").is_ok() {
         op = Opciones::default();
         op.mochila_entrenadores = true;
+    }
+    if std::env::var("SOLO_NPC").is_ok() {
+        op = Opciones::default();
+        op.entrenadores = false;
+        op.entr_tam_importantes = false;
+        op.salvajes = boundless::random::ModoSalvajes::SinCambios;
+        op.objetos_npc = boundless::random::Modo3::Aleatorio;
     }
     let log = aleatorizar(&mut nds, &op, semilla, &nacional).expect("aleatorizar");
     std::fs::write(&a[2], &nds.datos).expect("escribir");
