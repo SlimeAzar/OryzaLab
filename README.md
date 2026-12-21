@@ -37,6 +37,15 @@ También se puede comprobar a mano en *Opciones → Buscar actualizaciones*. Sol
 se consulta la API pública de GitHub con `curl.exe` (incluido en Windows); no se
 envía ningún dato.
 
+## Huevos aleatorios
+
+El botón *Huevos aleatorios* (bajo la caja, o en *Herramientas*) llena los huecos
+vacíos de la caja con huevos a punto de abrirse. Salen primeras etapas a nivel 1,
+con naturaleza, sexo, habilidad e IV al azar; se puede elegir cuántos, la
+probabilidad de shiny, un mínimo de IV perfectos, los movimientos huevo, la
+habilidad oculta y si entran los legendarios. *Ocultar qué hay en los huevos*
+guarda la sorpresa.
+
 ## Randomizer
 
 Abre (o arrastra) una ROM de **Pokémon Negro 2** o **Boundless Black 2**, en

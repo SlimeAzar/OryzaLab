@@ -588,6 +588,51 @@ def nombres_showdown(trad, en, nacional):
     }, nac
 
 
+# Sin contar como legendarios aunque no puedan criar: fósiles de Galar,
+# Gimmighoul y Unown. Phione y Manaphy sí crían, pero son singulares.
+HUEVO_NORMALES = {'Unown', 'Gimmighoul', 'Dracozolt', 'Arctozolt', 'Dracovish', 'Arctovish'}
+HUEVO_SINGULARES = {'Phione', 'Manaphy'}
+# Evoluciones de formas regionales: en la ROM no son la evolución de nadie
+HUEVO_NO = {'Ditto', 'Obstagoon', 'Clodsire', 'Perrserker', 'Overqwil', 'Sneasler', 'Basculgion',
+            "Sirfetch'd", 'Cursola', 'Mr. Rime', 'Runerigus'}
+
+
+def huevos(rom, nombres):
+    """Primeras etapas: evoluciones a/0/1/9, bebés a/0/2/0 (hasta el 684),
+    movimientos por nivel a/0/1/8 y movimientos huevo a/1/2/4."""
+    u = lambda b, o: struct.unpack_from('<H', b, o)[0]
+    per, evo, niv, bebe, mh = [narc(rom.archivo(a)) for a in ('a/0/1/6', 'a/0/1/9', 'a/0/1/8', 'a/0/2/0', 'a/1/2/4')]
+    n = len(nombres)
+    # 650-709 son huecos y Pokémon de relleno
+    val = [i for i in range(1, n) if not 650 <= i < 710 and nombres[i] and len(per[i]) == 76 and sum(per[i][:6])]
+    sig = {i: [t for k in range(0, len(evo[i]) - 5, 6) if u(evo[i], k) and 0 < (t := u(evo[i], k + 4)) < n and t != i] for i in val}
+    hijos = {t for v in sig.values() for t in v}
+
+    def familia(i, v):
+        if i not in v:
+            v.add(i)
+            for t in sig.get(i, []):
+                familia(t, v)
+        return v
+
+    out = []
+    for i in val:
+        if i in hijos or nombres[i] in HUEVO_NO or (i < 650 and u(bebe[i], 0) != i):
+            continue
+        cria = any(per[k][0x16] != 15 for k in familia(i, set()))
+        n1 = []
+        for k in range(0, len(niv[i]) - 3, 4):
+            m = u(niv[i], k)
+            if m == 0xFFFF:
+                break
+            if u(niv[i], k + 2) <= 1 and m not in n1:
+                n1.append(m)
+        h = mh[i] if i < len(mh) and len(mh[i]) >= 2 else b'\0\0'
+        out.append({'e': i, 'l': (not cria and nombres[i] not in HUEVO_NORMALES) or nombres[i] in HUEVO_SINGULARES,
+                    'n': n1, 'h': [u(h, 2 + 2 * k) for k in range(min(u(h, 0), len(h) // 2 - 1))]})
+    return out
+
+
 def main():
     rom_ruta = sys.argv[1] if len(sys.argv) > 1 else ROM_DEF
     trad = sys.argv[2] if len(sys.argv) > 2 else TRAD_DEF
@@ -613,6 +658,7 @@ def main():
     sd, nac = nombres_showdown(trad, en, nacional)
     datos['showdown'] = sd
     datos['nacional'] = nac
+    datos['huevos'] = huevos(rom, en['especies'])
     os.makedirs(os.path.join(RAIZ, 'datos'), exist_ok=True)
     with open(os.path.join(RAIZ, 'datos', 'juego.json'), 'w', encoding='utf8') as f:
         json.dump(datos, f, ensure_ascii=False, separators=(',', ':'))

@@ -4,6 +4,8 @@
 //! - el editor trabaja sobre una COPIA: clic (o "Ver") carga un Pokémon en el
 //!   editor, y "Colocar" escribe esa copia en el hueco que se elija.
 
+use boundless::huevos::OpcionesHuevos;
+use std::sync::atomic::{AtomicBool, Ordering};
 use boundless::{i18n::tx, tf};
 use crate::editor;
 use crate::mochila::{self, EstadoMochila};
@@ -135,10 +137,20 @@ pub fn motor_gpu_guardado() -> bool {
     txt.lines().any(|l| l.trim() == "motor=gpu")
 }
 
+/// ¿Se esconde lo que hay dentro de los huevos en las cajas y el equipo?
+static OCULTAR_HUEVOS: AtomicBool = AtomicBool::new(true);
+/// Icono de huevo: el juego lo guarda en el número 683.
+const ICONO_HUEVO: u16 = 683;
+
+fn huevos_ocultos() -> bool {
+    OCULTAR_HUEVOS.load(Ordering::Relaxed)
+}
+
 fn leer_config() -> (bool, Idioma, f32) {
     let txt = ruta_config().and_then(|r| std::fs::read_to_string(r).ok()).unwrap_or_default();
     let claro = txt.lines().any(|l| l.trim() == "tema=claro");
     let en = txt.lines().any(|l| l.trim() == "idioma=en");
+    OCULTAR_HUEVOS.store(!txt.lines().any(|l| l.trim() == "huevos=ver"), Ordering::Relaxed);
     let zoom = txt.lines().find_map(|l| l.trim().strip_prefix("zoom=")?.parse::<f32>().ok()).unwrap_or(1.0).clamp(ZOOM_MIN, ZOOM_MAX);
     (claro, if en { Idioma::En } else { Idioma::Es }, zoom)
 }
@@ -151,10 +163,11 @@ fn guardar_config(claro: bool, idioma: Idioma, zoom: f32, gpu: bool) {
         let _ = std::fs::write(
             r,
             format!(
-                "tema={}\nidioma={}\nzoom={zoom:.1}\nmotor={}\n",
+                "tema={}\nidioma={}\nzoom={zoom:.1}\nmotor={}\nhuevos={}\n",
                 if claro { "claro" } else { "oscuro" },
                 if idioma == Idioma::En { "en" } else { "es" },
-                if gpu { "gpu" } else { "cpu" }
+                if gpu { "gpu" } else { "cpu" },
+                if huevos_ocultos() { "ocultar" } else { "ver" }
             ),
         );
     }
@@ -173,6 +186,10 @@ pub struct App {
     /// Ventana "Nuevo Pokémon" y hueco donde crearlo
     ver_nuevo: bool,
     nuevo_destino: Option<Sel>,
+    /// Ventana "Huevos aleatorios"
+    ver_huevos: bool,
+    op_huevos: OpcionesHuevos,
+    cuantos_huevos: usize,
     sav: Option<Sav>,
     ruta: Option<PathBuf>,
     /// Hueco marcado en la cuadrícula
@@ -228,6 +245,9 @@ impl App {
             motor_actual_gpu,
             ver_nuevo: false,
             nuevo_destino: None,
+            ver_huevos: false,
+            op_huevos: OpcionesHuevos::default(),
+            cuantos_huevos: HUECOS_CAJA,
             sav: None,
             ruta: None,
             sel: None,
@@ -680,6 +700,10 @@ impl App {
                             self.nuevo_destino = None;
                             self.ver_nuevo = true;
                         }
+                        if ui.add_enabled(hay, egui::Button::new(tx("Huevos aleatorios...", "Random eggs..."))).clicked() {
+                            ui.close();
+                            self.abrir_huevos();
+                        }
                         ui.menu_button("Showdown", |ui| {
                             if ui.add_enabled(hay, egui::Button::new(tx("Importar set desde el portapapeles", "Import set from clipboard"))).clicked() {
                                 ui.close();
@@ -807,6 +831,17 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
         let d = self.datos;
         let n = d.n(self.idioma);
         ui.set_max_width(330.0);
+        if pk.es_huevo() {
+            let t = match pk.amistad() {
+                0 | 1 => tx("Huevo: está a punto de abrirse", "Egg: about to hatch").to_string(),
+                c => tf!("Huevo: le faltan unos {} pasos", "Egg: about {} steps to go", c as u32 * 256),
+            };
+            ui.label(RichText::new(t).strong());
+            if huevos_ocultos() {
+                ui.label(RichText::new(tx("Clic derecho › Ver enseña lo que hay dentro", "Right-click › View shows what's inside")).small().color(TEXTO_SUAVE()));
+                return;
+            }
+        }
         ui.horizontal(|ui| {
             if let Some(t) = textura_ball(ui.ctx(), pk.ball()) {
                 ui.image((t.id(), vec2(20.0, 20.0)));
@@ -886,8 +921,11 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
         // ¿Se está arrastrando este Pokémon? Entonces el hueco se ve vacío y el
         // icono sigue al ratón
         let arrastrando_este = resp.dragged() && pk.is_some();
+        let huevo = pk.as_ref().is_some_and(|p| p.es_huevo());
+        let oculto = huevo && huevos_ocultos();
         if let Some(pk) = &pk {
-            if let Some(tex) = self.iconos.textura(ui.ctx(), self.datos, pk.especie(), pk.forma()) {
+            let (especie, forma) = if oculto { (ICONO_HUEVO, 0) } else { (pk.especie(), pk.forma()) };
+            if let Some(tex) = self.iconos.textura(ui.ctx(), self.datos, especie, forma) {
                 let lado = (tam - 4.0).min(110.0);
                 let r = egui::Rect::from_center_size(rect.center() - vec2(0.0, 2.0), Vec2::splat(lado));
                 let tinte = if arrastrando_este { Color32::from_white_alpha(60) } else { Color32::WHITE };
@@ -909,8 +947,15 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
                 ui.painter().text(pos + vec2(1.0, 1.0), egui::Align2::LEFT_BOTTOM, format!("{}", pk.nivel(self.datos)), egui::FontId::proportional(10.5), Color32::from_black_alpha(200));
             }
             ui.painter().text(pos, egui::Align2::LEFT_BOTTOM, format!("{}", pk.nivel(self.datos)), egui::FontId::proportional(10.5), nivel_col);
-            if pk.es_shiny() {
+            if pk.es_shiny() && !oculto {
                 estrella(ui.painter(), rect.right_top() + vec2(-8.0, 8.0), 5.0, ORO());
+            }
+            // A la vista, un huevo se distingue por el icono pequeño de la esquina
+            if huevo && !oculto {
+                if let Some(t) = self.iconos.textura(ui.ctx(), self.datos, ICONO_HUEVO, 0) {
+                    let r = egui::Rect::from_center_size(rect.left_top() + Vec2::splat(tam * 0.2), Vec2::splat(tam * 0.5));
+                    ui.painter().image(t.id(), r, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+                }
             }
             if pk.objeto() != 0 {
                 ui.painter().circle_filled(rect.right_bottom() + vec2(-7.0, -7.0), 3.0, GLIFO());
@@ -1050,8 +1095,16 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
                         }
                     });
                 });
+                ui.add_space(6.0);
+                ui.horizontal_wrapped(|ui| {
+                    if ui.button(tx("Huevos aleatorios...", "Random eggs...")).on_hover_text(tx("Llena los huecos vacíos de esta caja con huevos a punto de abrirse", "Fills this box's empty slots with eggs about to hatch")).clicked() {
+                        self.abrir_huevos();
+                    }
+                    self.casilla_ocultar(ui);
+                });
             }
             PestanaDer::Equipo => {
+                self.casilla_ocultar(ui);
                 ui.add_space(4.0);
                 let t = (tam * 1.2).clamp(40.0, 160.0);
                 ui.horizontal(|ui| {
@@ -1114,6 +1167,88 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
             });
         });
         self.ver_nuevo = abierto && !cerrar;
+    }
+
+    fn casilla_ocultar(&mut self, ui: &mut egui::Ui) {
+        // Solo si hay algún huevo a la vista
+        let Some(sav) = &self.sav else { return };
+        let huecos = if self.derecha == PestanaDer::Equipo { &sav.equipo } else { &sav.cajas[self.caja] };
+        if !huecos.iter().any(|h| h.pk.as_ref().is_some_and(|p| p.es_huevo())) {
+            return;
+        }
+        let mut v = huevos_ocultos();
+        if ui.checkbox(&mut v, tx("Ocultar qué hay en los huevos", "Hide what's in the eggs")).changed() {
+            OCULTAR_HUEVOS.store(v, Ordering::Relaxed);
+            guardar_config(self.claro, self.idioma, self.zoom, self.motor_gpu);
+        }
+    }
+
+    fn abrir_huevos(&mut self) {
+        self.derecha = PestanaDer::Caja;
+        self.cuantos_huevos = HUECOS_CAJA;
+        self.ver_huevos = true;
+    }
+
+    /// Ventana "Huevos aleatorios": llena huecos vacíos de la caja que se ve.
+    fn ventana_huevos(&mut self, ctx: &egui::Context, ahora: f64) {
+        let Some(sav) = &self.sav else {
+            self.ver_huevos = false;
+            return;
+        };
+        let c = self.caja;
+        let nombre = sav.nombres_cajas[c].clone();
+        let libres: Vec<usize> = (0..HUECOS_CAJA).filter(|&h| sav.cajas[c][h].pk.is_none()).collect();
+        let abiertas = sav.cajas_abiertas();
+        let mut abierto = true;
+        let mut crear = false;
+        egui::Window::new(tx("Huevos aleatorios", "Random eggs")).open(&mut abierto).collapsible(false).resizable(false).default_pos([420.0, 160.0]).show(ctx, |ui| {
+            ui.set_max_width(400.0);
+            let op = &mut self.op_huevos;
+            ui.label(tf!("{nombre}: {} huecos vacíos. Los Pokémon que ya hay no se tocan.", "{nombre}: {} empty slots. The Pokémon already there are left alone.", libres.len()));
+            if c >= abiertas {
+                ui.label(RichText::new(tf!("Tu partida solo tiene abiertas {abiertas} cajas: en el juego no verás esta hasta que se abra.", "Your save only has {abiertas} boxes open: you won't see this one in the game until it opens.")).color(ERROR()));
+            }
+            ui.add_space(6.0);
+            egui::Grid::new("op_huevos").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+                ui.label(tx("Cuántos", "How many"));
+                let mut n = self.cuantos_huevos.min(libres.len());
+                if ui.add_enabled(!libres.is_empty(), egui::Slider::new(&mut n, 1..=libres.len().max(1))).changed() {
+                    self.cuantos_huevos = n;
+                }
+                ui.end_row();
+                ui.label(tx("Probabilidad de shiny", "Shiny chance"));
+                ui.add(egui::Slider::new(&mut op.shiny, 0..=100).suffix(" %"));
+                ui.end_row();
+                ui.label(tx("IV perfectos (mínimo)", "Perfect IVs (minimum)"));
+                ui.add(egui::Slider::new(&mut op.iv_perfectos, 0..=6));
+                ui.end_row();
+            });
+            ui.add_space(4.0);
+            ui.checkbox(&mut op.movs_huevo, tx("Con movimientos huevo", "With egg moves"));
+            ui.checkbox(&mut op.habilidad_oculta, tx("Pueden tener su habilidad oculta (1 de cada 5)", "May have their hidden ability (1 in 5)"));
+            ui.checkbox(&mut op.legendarios, tx("Pueden salir legendarios, ultraentes y paradojas", "Legendaries, Ultra Beasts and Paradox Pokémon can appear"));
+            let mut oc = huevos_ocultos();
+            if ui.checkbox(&mut oc, tx("Ocultar qué hay en los huevos", "Hide what's in the eggs")).changed() {
+                OCULTAR_HUEVOS.store(oc, Ordering::Relaxed);
+                guardar_config(self.claro, self.idioma, self.zoom, self.motor_gpu);
+            }
+            ui.add_space(4.0);
+            ui.label(RichText::new(tx("Salen primeras etapas, a nivel 1. Para abrirlos, pásalos al equipo en el juego y camina un poco.", "You get first stages at level 1. To hatch them, move them to your party in the game and walk a little.")).small().color(TEXTO_SUAVE()));
+            ui.add_space(6.0);
+            let t = tf!("Crear {} huevos", "Create {} eggs", self.cuantos_huevos.min(libres.len()));
+            crear = ui.add_enabled(!libres.is_empty(), egui::Button::new(RichText::new(t).strong()).fill(ACENTO_SUAVE())).clicked();
+        });
+        if crear {
+            let n = self.cuantos_huevos.min(libres.len());
+            if let Some(sav) = self.sav.as_mut() {
+                let huevos = boundless::huevos::crear(self.datos, self.idioma, &sav.entrenador, &self.op_huevos, n);
+                for (&h, p) in libres.iter().zip(huevos) {
+                    sav.cajas[c][h].pk = Some(p);
+                }
+            }
+            self.avisar(tf!("{n} huevos en {nombre}. Recuerda guardar la partida. (Ctrl+Z los quita)", "{n} eggs in {nombre}. Remember to save the file. (Ctrl+Z removes them)"), false, ahora);
+        }
+        self.ver_huevos = abierto && !crear;
     }
 
     fn pestana_sav(&mut self, ui: &mut egui::Ui, ancho: f32) {
@@ -1520,6 +1655,7 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
                 tx("Lo que cambies en el editor no se aplica hasta que hagas clic derecho en un hueco › Colocar (o pulses «Colocar en …»).", "What you change in the editor isn't applied until you right-click a slot › Place (or press “Place in …”)."),
                 tx("Arrastra un Pokémon para moverlo o intercambiarlo. Clic derecho › Borrar lo quita.", "Drag a Pokémon to move or swap it. Right-click › Delete removes it."),
                 tx("Herramientas › Nuevo Pokémon crea uno; Herramientas › Showdown importa y exporta sets.", "Tools › New Pokémon creates one; Tools › Showdown imports and exports sets."),
+                tx("Herramientas › Huevos aleatorios (o el botón bajo la caja) llena los huecos vacíos de la caja con huevos a punto de abrirse.", "Tools › Random eggs (or the button under the box) fills the box's empty slots with eggs about to hatch."),
                 tx("Guarda con Archivo › Guardar como (un .sav nuevo) o Guardar (sobrescribe y deja una copia .bak).", "Save with File › Save as (a new .sav) or Save (overwrites and keeps a .bak copy)."),
                 tx("Pon el .sav guardado junto a la ROM con el mismo nombre que ella, con el juego cerrado.", "Put the saved .sav next to the ROM with the same name as the ROM, with the game closed."),
             ]);
@@ -1732,6 +1868,9 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
         }
         if self.ver_nuevo {
             self.ventana_nuevo(ctx, ahora);
+        }
+        if self.ver_huevos {
+            self.ventana_huevos(ctx, ahora);
         }
         self.ventana_actualizacion(ctx, ahora);
         if self.pedir_salir {

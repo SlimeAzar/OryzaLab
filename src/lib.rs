@@ -7,6 +7,7 @@ pub mod sav;
 pub mod rom;
 pub mod random;
 pub mod movs_nuevos;
+pub mod huevos;
 
 use datos::{Datos, Idioma};
 use pk5::Pk5;

@@ -213,6 +213,23 @@ struct Bruto {
     showdown: Option<NombresShowdown>,
     #[serde(default)]
     nacional: Vec<u16>,
+    #[serde(default)]
+    huevos: Vec<Huevo>,
+}
+
+/// Especie que puede salir de un huevo (primera etapa de su familia).
+#[derive(Deserialize, Clone)]
+pub struct Huevo {
+    #[serde(rename = "e")]
+    pub especie: u16,
+    /// Legendario, singular, ultraente o paradoja
+    #[serde(rename = "l")]
+    pub legendario: bool,
+    /// Movimientos de nivel 1 y movimientos huevo
+    #[serde(rename = "n")]
+    pub nivel1: Vec<u16>,
+    #[serde(rename = "h")]
+    pub movs: Vec<u16>,
 }
 
 /// Nombres oficiales completos en inglés (los del juego van recortados).
@@ -248,6 +265,8 @@ pub struct Datos {
     pub sd: NombresShowdown,
     /// Número de la Pokédex nacional de cada especie (0 si no tiene)
     pub nacional: Vec<u16>,
+    /// Especies que pueden salir de un huevo
+    pub huevos: Vec<Huevo>,
 }
 
 impl Datos {
@@ -272,6 +291,7 @@ impl Datos {
             formas_icono: b.formas_icono.iter().map(|f| ((f[0], f[1] as u8), f[2] as usize)).collect(),
             sd: b.showdown.unwrap_or_default(),
             nacional: b.nacional,
+            huevos: b.huevos,
         };
         d.anadir_movs_nuevos();
         d

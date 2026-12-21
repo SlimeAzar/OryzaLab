@@ -161,6 +161,25 @@ fn main() {
             println!("\nComprobación: habilidad 283 releída = {ok_g}, avisos = {mal}");
             exit(if ok_g && mal == 0 { 0 } else { 3 });
         }
+        Some("--huevos") if a.len() == 5 => {
+            // --huevos <entrada.sav> <salida.sav> <caja>: llena los huecos vacíos
+            let mut s = abrir(&a[2]);
+            let c = a[4].parse::<usize>().unwrap_or(1).clamp(1, s.cajas.len()) - 1;
+            let ent = s.entrenador.clone();
+            let libres: Vec<usize> = (0..s.cajas[c].len()).filter(|&h| s.cajas[c][h].pk.is_none()).collect();
+            let v = boundless::huevos::crear(&d, Idioma::Es, &ent, &Default::default(), libres.len());
+            for (&h, p) in libres.iter().zip(&v) {
+                s.cajas[c][h].pk = Some(p.clone());
+            }
+            let (out, _) = s.exportar().unwrap_or_else(|e| { eprintln!("{e}"); exit(4) });
+            std::fs::write(&a[3], &out).expect("no se puede escribir");
+            let s2 = abrir(&a[3]);
+            for (&h, p) in libres.iter().zip(&v) {
+                assert!(s2.cajas[c][h].pk.as_ref().is_some_and(|q| q.d[8..136] == p.d[8..136]), "hueco {h}");
+                println!("  {} hueco {}: {}", s2.nombres_cajas[c], h + 1, describir(&d, p));
+            }
+            println!("{} huevos, avisos = {}, cajas abiertas = {}", v.len(), s2.avisos.len(), s2.cajas_abiertas());
+        }
         Some(ruta) if a.len() == 2 && !ruta.starts_with("--") => {
             let s = abrir(ruta);
             volcar(&d, &s);
