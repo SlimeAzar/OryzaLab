@@ -1,17 +1,22 @@
 //! Avisos de versión nueva y actualización automática desde las releases de
 //! GitHub (https://github.com/SlimeAzar/OryzaLab/releases).
 //!
-//! Se usa `curl.exe`, que viene con Windows 10/11, para no añadir librerías de
+//! En Android solo se avisa y se abre la descarga en el navegador. En Windows
+//! se usa `curl.exe`, que viene con Windows 10/11, para no añadir librerías de
 //! red al programa. Solo se consulta la API pública de GitHub; no se envía
 //! ningún dato del usuario.
 
-use boundless::{i18n::tx, tf};
+use boundless::i18n::tx;
+#[cfg(not(target_os = "android"))]
+use boundless::tf;
+#[cfg(not(target_os = "android"))]
 use std::path::{Path, PathBuf};
+#[cfg(not(target_os = "android"))]
 use std::process::Command;
 use std::sync::mpsc::{channel, Receiver};
 
 pub const REPO: &str = "SlimeAzar/OryzaLab";
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const VERSION: &str = boundless::VERSION;
 
 #[derive(Clone, Debug)]
 pub struct Novedad {
@@ -21,6 +26,7 @@ pub struct Novedad {
     pub descarga: Option<String>,
 }
 
+#[cfg(not(target_os = "android"))]
 fn curl() -> Command {
     let mut c = Command::new("curl.exe");
     #[cfg(windows)]
@@ -41,17 +47,36 @@ pub fn es_mas_nueva(remota: &str, local: &str) -> bool {
     numeros(remota) > numeros(local)
 }
 
-/// Consulta la última release. `Ok(None)` si ya se tiene la última versión.
-pub fn buscar() -> Result<Option<Novedad>, String> {
-    let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
+/// Archivo de la release que se descarga en este sistema.
+fn es_descarga(nombre: &str) -> bool {
+    if cfg!(target_os = "android") {
+        nombre.to_ascii_lowercase().ends_with(".apk")
+    } else {
+        nombre.eq_ignore_ascii_case("OryzaLab.exe")
+    }
+}
+
+#[cfg(target_os = "android")]
+fn consultar(url: &str) -> Result<Vec<u8>, String> {
+    crate::plataforma::android::descargar(url).ok_or_else(|| tx("sin conexión con GitHub", "no connection to GitHub").into())
+}
+
+#[cfg(not(target_os = "android"))]
+fn consultar(url: &str) -> Result<Vec<u8>, String> {
     let out = curl()
-        .args(["-sSL", "--max-time", "15", "-H", "Accept: application/vnd.github+json", "-H", "User-Agent: OryzaLab", &url])
+        .args(["-sSL", "--max-time", "15", "-H", "Accept: application/vnd.github+json", "-H", "User-Agent: OryzaLab", url])
         .output()
         .map_err(|e| tf!("no se ha podido ejecutar curl: {e}", "could not run curl: {e}"))?;
     if !out.status.success() {
         return Err(tx("sin conexión con GitHub", "no connection to GitHub").into());
     }
-    let v: serde_json::Value = serde_json::from_slice(&out.stdout).map_err(|_| tx("respuesta de GitHub no válida", "invalid response from GitHub").to_string())?;
+    Ok(out.stdout)
+}
+
+/// Consulta la última release. `Ok(None)` si ya se tiene la última versión.
+pub fn buscar() -> Result<Option<Novedad>, String> {
+    let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
+    let v: serde_json::Value = serde_json::from_slice(&consultar(&url)?).map_err(|_| tx("respuesta de GitHub no válida", "invalid response from GitHub").to_string())?;
     let Some(tag) = v.get("tag_name").and_then(|t| t.as_str()) else {
         return Err(tx("todavía no hay ninguna versión publicada", "no version has been published yet").into());
     };
@@ -60,7 +85,7 @@ pub fn buscar() -> Result<Option<Novedad>, String> {
     }
     let descarga = v.get("assets").and_then(|a| a.as_array()).and_then(|a| {
         a.iter()
-            .find(|x| x.get("name").and_then(|n| n.as_str()).map(|n| n.eq_ignore_ascii_case("OryzaLab.exe")).unwrap_or(false))
+            .find(|x| x.get("name").and_then(|n| n.as_str()).map(es_descarga).unwrap_or(false))
             .and_then(|x| x.get("browser_download_url")?.as_str().map(String::from))
     });
     Ok(Some(Novedad {
@@ -80,11 +105,13 @@ pub fn buscar_en_segundo_plano() -> Receiver<Result<Option<Novedad>, String>> {
     rx
 }
 
+#[cfg(not(target_os = "android"))]
 fn ruta_vieja(exe: &Path) -> PathBuf {
     exe.with_extension("exe.viejo")
 }
 
 /// Borra el .exe anterior que queda tras actualizar.
+#[cfg(not(target_os = "android"))]
 pub fn limpiar_restos() {
     if let Ok(exe) = std::env::current_exe() {
         let _ = std::fs::remove_file(ruta_vieja(&exe));
@@ -93,6 +120,7 @@ pub fn limpiar_restos() {
 
 /// Descarga la versión nueva, sustituye al .exe actual y lo vuelve a abrir.
 /// Si va bien, hay que cerrar el programa justo después.
+#[cfg(not(target_os = "android"))]
 pub fn instalar(url: &str, ruta_sav: Option<&Path>) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let nuevo = exe.with_extension("exe.nuevo");

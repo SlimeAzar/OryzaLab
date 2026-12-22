@@ -11,10 +11,12 @@
 OryzaLab lleva el nombre de **Oryza**, la científica de *Pokémon Blanco y Negro*
 que investiga los sueños en Ciudad Gres.
 
-Es un editor de escritorio (Rust + egui) para los `.sav` de **Boundless Black 2**,
+Es un editor para Windows y Android (Rust + egui) de los `.sav` de **Boundless Black 2**,
 con una interfaz moderna en tema oscuro o claro. Está pensado para hacer pruebas: **no comprueba la legalidad de nada**.
 
 ## Descargar e instalar
+
+### Windows
 
 1. Ve a [Releases](https://github.com/SlimeAzar/OryzaLab/releases) y descarga
    `OryzaLab.exe` de la última versión.
@@ -23,6 +25,25 @@ con una interfaz moderna en tema oscuro o claro. Está pensado para hacer prueba
 3. Arrastra tu `.sav` a la ventana, o usa *Archivo → Abrir*.
 
 > Guarda una copia de tu partida antes de editarla.
+
+### Android
+
+1. Descarga `OryzaLab-vX.Y.Z.apk` de la última
+   [release](https://github.com/SlimeAzar/OryzaLab/releases) en el teléfono y ábrelo.
+2. Si Android lo pide, permite instalar aplicaciones de esa fuente (el navegador
+   o el gestor de archivos). Sale porque no viene de Google Play.
+3. Pulsa *Abrir partida* y elige tu `.sav`.
+
+Hace falta Android 8.0 o posterior. Tiene lo mismo que la de Windows, adaptado a la
+pantalla táctil:
+- **Tocar** un hueco enseña su ficha y *Ver*, *Colocar* y *Borrar*. **Arrastrar**
+  un Pokémon lo mueve o lo intercambia.
+- Los botones de abajo cambian entre *Cajas y equipo* y *Editar Pokémon*.
+- Al guardar encima del archivo abierto, la partida anterior queda en
+  *Archivo → Guardar la copia de seguridad*.
+- El randomizer carga la ROM entera en memoria: necesita unos 600 MB libres.
+  El registro de cambios se guarda con su propio botón al terminar.
+- Solo usa el permiso de Internet, para mirar si hay una versión nueva.
 
 ### Actualizaciones
 
@@ -33,8 +54,11 @@ repositorio. Si la hay, te pregunta si quieres actualizar:
 - **Ver novedades**: abre la página de la release.
 - **Más tarde**: no hace nada.
 
+En Android, *Descargar* baja el APK nuevo con el navegador; al abrirlo se instala
+encima y se conservan los ajustes.
+
 También se puede comprobar a mano en *Opciones → Buscar actualizaciones*. Solo
-se consulta la API pública de GitHub con `curl.exe` (incluido en Windows); no se
+se consulta la API pública de GitHub (en Windows, con `curl.exe`); no se
 envía ningún dato.
 
 ## Huevos aleatorios
@@ -222,7 +246,8 @@ Por defecto el editor **dibuja con la CPU**, sin la tarjeta gráfica. Usa:
 1. Sube el número de `version` en `Cargo.toml` (por ejemplo `1.1.0`).
 2. Compila con `cargo build --release`.
 3. Crea una release en GitHub con la etiqueta `v1.1.0` y adjunta
-   `target\release\OryzaLab.exe` con ese nombre exacto.
+   `target\release\OryzaLab.exe` con ese nombre exacto, un `.zip` con el mismo
+   `.exe` y el `.apk` de Android (ver [Compilar el APK](#compilar-el-apk-de-android)).
 
 Los usuarios con una versión anterior verán el aviso la próxima vez que abran
 OryzaLab.
@@ -245,6 +270,20 @@ Salen dos programas en `target\release\` (el editor es `OryzaLab.exe`):
 | `volcar_sav.exe` | Herramienta de consola para comprobar partidas (ver abajo). |
 
 Pruebas automáticas: `cargo test --release --lib`.
+
+### Compilar el APK de Android
+
+La versión de Android usa el mismo código. Lo que cambia está en `android/` (la
+biblioteca, el manifiesto y una clase de Java) y en `src/plataforma/`.
+
+```powershell
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+python herramientas/crear_apk.py OryzaLab.apk
+```
+
+Hacen falta el SDK de Android (build-tools 35 o 36 y una plataforma 35 o 36), el
+NDK 27 y un JDK; no se usa Gradle. La clave con la que se firma se lee de
+`~/.oryzalab` y no está en el repositorio.
 
 ### Regenerar los datos del juego (opcional)
 

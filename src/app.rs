@@ -9,6 +9,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use boundless::{i18n::tx, tf};
 use crate::editor;
 use crate::mochila::{self, EstadoMochila};
+use crate::plataforma::{self, compacto, movil, texto as texto_plataforma};
+#[cfg(target_os = "android")]
+use crate::plataforma::Uso;
 use crate::widgets::*;
 use boundless::datos::{Datos, Idioma};
 use boundless::movs_nuevos;
@@ -120,6 +123,12 @@ const MAX_HISTORIAL: usize = 300;
 const ESP_HUECO: f32 = 4.0;
 
 /// Preferencias que se recuerdan entre sesiones (tema e idioma).
+#[cfg(target_os = "android")]
+fn ruta_config() -> Option<PathBuf> {
+    Some(plataforma::android::carpeta()?.join("config.txt"))
+}
+
+#[cfg(not(target_os = "android"))]
 fn ruta_config() -> Option<PathBuf> {
     let base = std::env::var_os("APPDATA")?;
     let nueva = PathBuf::from(&base).join("OryzaLab").join("config.txt");
@@ -173,7 +182,23 @@ fn guardar_config(claro: bool, idioma: Idioma, zoom: f32, gpu: bool) {
     }
 }
 
+/// Qué se ve en el teléfono, donde no caben a la vez las cajas y el editor
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Vista {
+    Cajas,
+    Editor,
+}
+
 pub struct App {
+    vista: Vista,
+    /// Deshacer (`false`) o rehacer (`true`) pedido desde el menú
+    pedir_historial: Option<bool>,
+    /// Cerrar en cuanto se guarde (el selector de Android responde más tarde)
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    salir_al_guardar: bool,
+    /// Android: última copia de seguridad (antes de sobrescribir)
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    copia: Option<PathBuf>,
     datos: &'static Datos,
     idioma: Idioma,
     claro: bool,
@@ -182,6 +207,7 @@ pub struct App {
     seccion: Seccion,
     /// Motor elegido para el próximo arranque y motor con el que se dibuja ahora
     motor_gpu: bool,
+    #[cfg_attr(target_os = "android", allow(dead_code))]
     motor_actual_gpu: bool,
     /// Ventana "Nuevo Pokémon" y hueco donde crearlo
     ver_nuevo: bool,
@@ -231,11 +257,18 @@ pub struct App {
 
 impl App {
     pub fn new(ctx: &egui::Context, ruta: Option<String>, motor_actual_gpu: bool) -> App {
+        #[cfg(not(target_os = "android"))]
         crate::actualizar::limpiar_restos();
         let (claro, idioma, zoom) = leer_config();
         aplicar_tema(ctx, claro);
         set_iconos_en(idioma == Idioma::En);
+        #[cfg(target_os = "android")]
+        plataforma::android::tema(claro);
         let mut app = App {
+            vista: Vista::Cajas,
+            pedir_historial: None,
+            salir_al_guardar: false,
+            copia: None,
             datos: Box::leak(Box::new(Datos::cargar())),
             idioma,
             claro,
@@ -283,11 +316,13 @@ impl App {
     }
 
     fn avisar(&mut self, texto: impl Into<String>, error: bool, ahora: f64) {
-        self.mensaje = Some(Mensaje { texto: texto.into(), error, hasta: ahora + if error { 10.0 } else { 6.0 } });
+        self.mensaje = Some(Mensaje { texto: texto_plataforma(&texto.into()).into_owned(), error, hasta: ahora + if error { 10.0 } else { 6.0 } });
     }
 
     fn cambiar_tema(&mut self, ctx: &egui::Context, claro: bool) {
         self.claro = claro;
+        #[cfg(target_os = "android")]
+        plataforma::android::tema(claro);
         aplicar_tema(ctx, claro);
         self.iconos = Iconos::default();
         guardar_config(self.claro, self.idioma, self.zoom, self.motor_gpu);
@@ -303,7 +338,7 @@ impl App {
     // Archivo
     // ------------------------------------------------------------------
     fn abrir_ruta(&mut self, ruta: PathBuf, ahora: f64) {
-        match std::fs::read(&ruta).map_err(|e| e.to_string()).and_then(Sav::abrir) {
+        match plataforma::leer(&ruta).map_err(|e| e.to_string()).and_then(Sav::abrir) {
             Ok(s) => {
                 let n = s.avisos.len();
                 let txt = tf!("Abierta la partida de {} ({} en el equipo, {} en cajas).{}", "Opened {}'s save ({} in the party, {} in boxes).{}",
@@ -320,6 +355,8 @@ impl App {
                 self.caja = 0;
                 self.derecha = PestanaDer::Equipo;
                 self.ver(Sel::Equipo(0));
+                self.vista = Vista::Cajas;
+                self.copia = None;
                 self.avisar(txt, false, ahora);
                 self.ver_avisos = n > 0;
             }
@@ -337,6 +374,12 @@ impl App {
         }
     }
 
+    #[cfg(target_os = "android")]
+    fn dialogo_abrir(&mut self, _ahora: f64) {
+        plataforma::android::pedir_abrir(Uso::AbrirSav);
+    }
+
+    #[cfg(not(target_os = "android"))]
     fn dialogo_abrir(&mut self, ahora: f64) {
         let mut d = rfd::FileDialog::new().add_filter(tx("Partida (.sav)", "Save file (.sav)"), &["sav"]).add_filter(tx("Todos", "All"), &["*"]);
         if let Some(dir) = self.ruta.as_ref().and_then(|r| r.parent()) {
@@ -350,7 +393,26 @@ impl App {
     /// Guarda la partida. Devuelve true si se ha guardado bien.
     fn guardar_en(&mut self, ruta: PathBuf, ahora: f64) -> bool {
         let Some(s) = self.sav.as_mut() else { return false };
+        // Android no deja crear archivos junto al abierto: la copia va a la
+        // carpeta de la app y se puede sacar desde el menú Archivo
+        #[cfg(target_os = "android")]
+        if self.copia.is_none() && self.ruta.as_ref().is_some_and(|r| plataforma::misma_ruta(r, &ruta)) {
+            let copia = || -> std::io::Result<PathBuf> {
+                let dir = plataforma::android::carpeta().ok_or_else(|| std::io::Error::other("?"))?;
+                let bak = dir.join("copia.sav");
+                std::fs::write(&bak, plataforma::leer(&ruta)?)?;
+                Ok(bak)
+            };
+            match copia() {
+                Ok(b) => self.copia = Some(b),
+                Err(e) => {
+                    self.avisar(tf!("No se ha podido crear la copia de seguridad: {e}", "Could not create the backup: {e}"), true, ahora);
+                    return false;
+                }
+            }
+        }
         // Si se sobrescribe el archivo abierto, se guarda antes una copia .bak
+        #[cfg(not(target_os = "android"))]
         if Some(&ruta) == self.ruta.as_ref() && ruta.exists() {
             let bak = PathBuf::from(format!("{}.bak", ruta.display()));
             if !bak.exists() {
@@ -367,9 +429,9 @@ impl App {
                 return false;
             }
         };
-        match std::fs::write(&ruta, &bytes) {
+        match plataforma::escribir(&ruta, &bytes) {
             Ok(()) => {
-                let comprobado = std::fs::read(&ruta).ok().and_then(|b| Sav::abrir(b).ok());
+                let comprobado = plataforma::leer(&ruta).ok().and_then(|b| Sav::abrir(b).ok());
                 let ok = comprobado.map(|c| c.avisos.is_empty()).unwrap_or(false);
                 let nombre = ruta.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                 self.ruta = Some(ruta);
@@ -387,13 +449,78 @@ impl App {
         }
     }
 
-    fn dialogo_guardar_como(&mut self, ahora: f64) -> bool {
-        let nombre = self
+    fn nombre_editado(&self) -> String {
+        self
             .ruta
             .as_ref()
             .and_then(|r| r.file_stem())
             .map(|s| tf!("{} - editado.sav", "{} - edited.sav", s.to_string_lossy()))
-            .unwrap_or_else(|| tx("partida editada.sav", "edited save.sav").into());
+            .unwrap_or_else(|| tx("partida editada.sav", "edited save.sav").into())
+    }
+
+    /// Pide dónde guardar; el archivo elegido llega después (`archivos_elegidos`).
+    #[cfg(target_os = "android")]
+    fn dialogo_guardar_como(&mut self, _ahora: f64) -> bool {
+        plataforma::android::pedir_crear(Uso::GuardarSav, &self.nombre_editado());
+        false
+    }
+
+    /// Archivos elegidos en el selector de Android.
+    #[cfg(target_os = "android")]
+    fn archivos_elegidos(&mut self, ctx: &egui::Context, ahora: f64) {
+        for (uso, ruta) in plataforma::android::archivos() {
+            match uso {
+                Uso::AbrirSav => self.abrir_ruta(ruta, ahora),
+                Uso::GuardarSav => {
+                    if self.guardar_en(ruta, ahora) && self.salir_al_guardar {
+                        self.salir_ya = true;
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                    self.salir_al_guardar = false;
+                }
+                Uso::AbrirRom => self.random.cargar(ruta),
+                Uso::GuardarRom => self.random.guardar(ruta),
+                Uso::GuardarRegistro => self.random.guardar_registro(ruta),
+                Uso::GuardarCopia => {
+                    let r = self.copia.as_ref().map(|c| std::fs::read(c).and_then(|b| plataforma::escribir(&ruta, &b)));
+                    match r {
+                        Some(Ok(())) => self.avisar(tx("Copia de seguridad guardada.", "Backup saved."), false, ahora),
+                        Some(Err(e)) => self.avisar(tf!("No se ha podido guardar: {e}", "Could not save: {e}"), true, ahora),
+                        None => {}
+                    }
+                }
+            }
+        }
+    }
+
+    /// Botón Atrás de Android: cierra lo último que se abrió.
+    #[cfg(target_os = "android")]
+    fn atras(&mut self, ctx: &egui::Context, pendiente: bool) {
+        if egui::Popup::is_any_open(ctx) {
+            egui::Popup::close_all(ctx);
+        } else if self.pedir_salir {
+            self.pedir_salir = false;
+        } else if self.novedad.is_some() {
+            self.novedad = None;
+        } else if self.ver_nuevo || self.ver_huevos || self.ver_mochila || self.ver_avisos {
+            self.ver_nuevo = false;
+            self.ver_huevos = false;
+            self.ver_mochila = false;
+            self.ver_avisos = false;
+        } else if self.seccion != Seccion::Editor {
+            self.seccion = Seccion::Editor;
+        } else if compacto() && self.sav.is_some() && self.vista == Vista::Editor {
+            self.vista = Vista::Cajas;
+        } else if pendiente {
+            self.pedir_salir = true;
+        } else {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
+    }
+
+    #[cfg(not(target_os = "android"))]
+    fn dialogo_guardar_como(&mut self, ahora: f64) -> bool {
+        let nombre = self.nombre_editado();
         let mut d = rfd::FileDialog::new().add_filter(tx("Partida (.sav)", "Save file (.sav)"), &["sav"]).set_file_name(nombre);
         if let Some(dir) = self.ruta.as_ref().and_then(|r| r.parent()) {
             d = d.set_directory(dir);
@@ -436,6 +563,7 @@ impl App {
             self.editor = Some(p.clone());
             self.editor_base = Some(p);
             self.editor_origen = Some(s);
+            self.vista = Vista::Editor;
         }
     }
 
@@ -485,6 +613,7 @@ impl App {
                 self.sel = Some(d);
                 self.editor_base = Some(p);
                 self.editor_origen = Some(d);
+                self.vista = Vista::Cajas;
                 let n = self.nombre_hueco(d);
                 self.avisar(tf!("Colocado en {n}. Recuerda guardar la partida.", "Placed in {n}. Remember to save the file."), false, ahora);
             }
@@ -566,14 +695,14 @@ impl App {
         self.editor = Some(p);
         self.editor_base = None;
         self.editor_origen = None;
+        self.vista = Vista::Editor;
         self.avisar(tf!("{nombre} Nv. {} está en el editor. Clic derecho en un hueco › Colocar.", "{nombre} Lv. {} is in the editor. Right-click a slot › Place.", self.nuevo_nivel), false, ahora);
     }
 
     fn importar_showdown(&mut self, ahora: f64) {
-        let texto = arboard::Clipboard::new().and_then(|mut c| c.get_text());
-        let texto = match texto {
-            Ok(t) => t,
-            Err(_) => {
+        let texto = match plataforma::pegar() {
+            Some(t) => t,
+            None => {
                 self.avisar(tx("No hay texto en el portapapeles.", "There is no text in the clipboard."), true, ahora);
                 return;
             }
@@ -586,6 +715,7 @@ impl App {
                 self.editor = Some(p);
                 self.editor_base = None;
                 self.editor_origen = None;
+                self.vista = Vista::Editor;
                 let extra = if avisos.is_empty() { String::new() } else { tf!(" Avisos: {}", " Warnings: {}", avisos.join("; ")) };
                 self.avisar(tf!("Importado {n} al editor. Clic derecho en un hueco › Colocar.{extra}", "Imported {n} into the editor. Right-click a slot › Place.{extra}"), !avisos.is_empty(), ahora);
             }
@@ -658,11 +788,11 @@ impl App {
                 egui::MenuBar::new().ui(ui, |ui| {
                     let hay = self.sav.is_some();
                     ui.menu_button(tx("Archivo", "File"), |ui| {
-                        if ui.add(egui::Button::new(tx("Abrir...", "Open...")).shortcut_text("Ctrl+O")).clicked() {
+                        if ui.add(egui::Button::new(tx("Abrir...", "Open...")).shortcut_text(atajo("Ctrl+O"))).clicked() {
                             ui.close();
                             self.dialogo_abrir(ahora);
                         }
-                        if ui.add_enabled(hay, egui::Button::new(tx("Guardar como...", "Save as...")).shortcut_text("Ctrl+S")).clicked() {
+                        if ui.add_enabled(hay, egui::Button::new(tx("Guardar como...", "Save as...")).shortcut_text(atajo("Ctrl+S"))).clicked() {
                             ui.close();
                             self.dialogo_guardar_como(ahora);
                         }
@@ -676,6 +806,11 @@ impl App {
                                 self.guardar_en(r, ahora);
                             }
                         }
+                        #[cfg(target_os = "android")]
+                        if self.copia.is_some() && ui.button(tx("Guardar la copia de seguridad...", "Save the backup...")).clicked() {
+                            ui.close();
+                            plataforma::android::pedir_crear(Uso::GuardarCopia, tx("copia de la partida.sav", "save backup.sav"));
+                        }
                         ui.separator();
                         if ui.button(tx("Salir", "Exit")).clicked() {
                             ui.close();
@@ -684,14 +819,16 @@ impl App {
                     });
                     ui.menu_button(tx("Editar", "Edit"), |ui| {
                         let t = tf!("Deshacer ({})", "Undo ({})", self.deshacer.len() + self.pendiente.is_some() as usize);
-                        if ui.add_enabled(hay, egui::Button::new(t).shortcut_text("Ctrl+Z")).clicked() {
+                        if ui.add_enabled(hay, egui::Button::new(t).shortcut_text(atajo("Ctrl+Z"))).clicked() {
                             ui.close();
-                            self.deshacer_paso(ahora);
+                            self.pedir_historial = Some(false);
+                            ui.ctx().request_repaint();
                         }
                         let t = tf!("Rehacer ({})", "Redo ({})", self.rehacer.len());
-                        if ui.add_enabled(hay, egui::Button::new(t).shortcut_text("Ctrl+Y")).clicked() {
+                        if ui.add_enabled(hay, egui::Button::new(t).shortcut_text(atajo("Ctrl+Y"))).clicked() {
                             ui.close();
-                            self.rehacer_paso(ahora);
+                            self.pedir_historial = Some(true);
+                            ui.ctx().request_repaint();
                         }
                     });
                     ui.menu_button(tx("Herramientas", "Tools"), |ui| {
@@ -746,6 +883,7 @@ impl App {
                         }
                     });
                     ui.menu_button(tx("Opciones", "Options"), |ui| {
+                        #[cfg(not(target_os = "android"))]
                         ui.menu_button(tx("Motor de dibujo", "Renderer"), |ui| {
                             let actual = if self.motor_actual_gpu { "OpenGL (GPU)" } else { "CPU" };
                             ui.label(RichText::new(tf!("Ahora: {actual}. El cambio se aplica al reiniciar.", "Now: {actual}. The change applies after restarting.")).small().color(TEXTO_SUAVE()));
@@ -791,6 +929,9 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
                             }
                         });
                     });
+                    if compacto() {
+                        return;
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if let Some(s) = &self.sav {
                             let e = &s.entrenador;
@@ -811,6 +952,17 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
             .show(ui, |ui| match &self.mensaje {
                 Some(m) if m.hasta > ahora => {
                     ui.label(RichText::new(&m.texto).color(if m.error { ERROR() } else { OK() }));
+                }
+                _ if movil() => {
+                    let cambios = self.sav.as_ref().is_some_and(|s| s.hay_cambios());
+                    let (t, c) = if cambios {
+                        (tx("Cambios sin guardar", "Unsaved changes"), AVISO())
+                    } else if self.sav.is_some() {
+                        (tx("Toca un hueco para ver, colocar o borrar. Arrastra para mover.", "Tap a slot to view, place or delete. Drag to move."), TEXTO_SUAVE())
+                    } else {
+                        ("", TEXTO_SUAVE())
+                    };
+                    ui.label(RichText::new(t).small().color(c));
                 }
                 _ => {
                     ui.label(
@@ -838,7 +990,7 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
             };
             ui.label(RichText::new(t).strong());
             if huevos_ocultos() {
-                ui.label(RichText::new(tx("Clic derecho › Ver enseña lo que hay dentro", "Right-click › View shows what's inside")).small().color(TEXTO_SUAVE()));
+                ui.label(RichText::new(texto_plataforma(tx("Clic derecho › Ver enseña lo que hay dentro", "Right-click › View shows what's inside"))).small().color(TEXTO_SUAVE()));
                 return;
             }
         }
@@ -976,14 +1128,16 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
         }
         let arrastrando = egui::DragAndDrop::has_any_payload(ui.ctx());
         let resp = match &pk {
-            Some(p) if !arrastrando => {
+            Some(p) if !arrastrando && !movil() => {
                 let p = p.clone();
                 resp.on_hover_ui(|ui| self.info_hueco(ui, &p))
             }
             _ => resp,
         };
         let hay_editor = self.editor.is_some();
-        resp.context_menu(|ui| {
+        // Con ratón, clic derecho; en pantallas táctiles, un toque
+        let menu = if movil() { egui::Popup::menu(&resp) } else { egui::Popup::context_menu(&resp) };
+        menu.show(|ui| {
             if ui.add_enabled(pk.is_some(), egui::Button::new(tx("Ver", "View"))).clicked() {
                 self.ver(s);
                 ui.close();
@@ -1008,6 +1162,10 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
                     self.ver_nuevo = true;
                     ui.close();
                 }
+            }
+            if let (true, Some(p)) = (movil(), &pk) {
+                ui.separator();
+                self.info_hueco(ui, p);
             }
         });
     }
@@ -1047,7 +1205,11 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
         ui.add_space(6.0);
         // El tamaño sale del ancho del panel (que no cambia al cambiar de caja
         // o de pestaña) y de la lupa; lo que no quepa se desplaza con scroll
-        let base = ((ancho - 16.0 - 5.0 * ESP_HUECO) / 6.0).floor().clamp(32.0, 140.0);
+        let mut base = ((ancho - 16.0 - 5.0 * ESP_HUECO) / 6.0).floor().clamp(32.0, 140.0);
+        if compacto() {
+            // Que la caja quepa también con el teléfono en horizontal
+            base = base.min(((ui.ctx().content_rect().height() - 330.0) / 5.0).floor().max(44.0));
+        }
         let tam = (base * self.zoom).floor().clamp(24.0, 200.0);
         let ancho_rejilla = 6.0 * tam + 5.0 * ESP_HUECO;
         match self.derecha {
@@ -1106,7 +1268,7 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
             PestanaDer::Equipo => {
                 self.casilla_ocultar(ui);
                 ui.add_space(4.0);
-                let t = (tam * 1.2).clamp(40.0, 160.0);
+                let t = (tam * if compacto() { 1.9 } else { 1.2 }).clamp(40.0, 160.0);
                 ui.horizontal(|ui| {
                     ui.add_space(((ancho_rejilla - (2.0 * t + ESP_HUECO)) / 2.0).max(0.0));
                     egui::Grid::new("equipo").spacing([ESP_HUECO, ESP_HUECO]).min_col_width(t).min_row_height(t).show(ui, |ui| {
@@ -1131,10 +1293,10 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
     fn ventana_nuevo(&mut self, ctx: &egui::Context, ahora: f64) {
         let mut abierto = self.ver_nuevo;
         let mut cerrar = false;
-        egui::Window::new(tx("Nuevo Pokémon", "New Pokémon")).open(&mut abierto).collapsible(false).resizable(false).default_pos([420.0, 160.0]).show(ctx, |ui| {
+        egui::Window::new(tx("Nuevo Pokémon", "New Pokémon")).open(&mut abierto).collapsible(false).resizable(false).default_pos([420.0, 160.0]).max_width(ancho_max(ctx)).show(ctx, |ui| {
             let n = self.datos.n(self.idioma);
             let total = self.datos.num_especies();
-            ui.horizontal(|ui| {
+            fila(ui, |ui| {
                 ui.label(RichText::new(tx("Especie", "Species")).color(TEXTO_SUAVE()));
                 combo_busqueda(ui, "nueva_especie", &mut self.nueva_especie, &n.especies, 200.0, &|i| i > 0 && i < total && !n.especies[i].is_empty());
                 ui.label(RichText::new(tx("Nivel", "Level")).color(TEXTO_SUAVE()));
@@ -1201,7 +1363,7 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
         let abiertas = sav.cajas_abiertas();
         let mut abierto = true;
         let mut crear = false;
-        egui::Window::new(tx("Huevos aleatorios", "Random eggs")).open(&mut abierto).collapsible(false).resizable(false).default_pos([420.0, 160.0]).show(ctx, |ui| {
+        egui::Window::new(tx("Huevos aleatorios", "Random eggs")).open(&mut abierto).collapsible(false).resizable(false).default_pos([420.0, 160.0]).max_width(ancho_max(ctx)).show(ctx, |ui| {
             ui.set_max_width(400.0);
             let op = &mut self.op_huevos;
             ui.label(tf!("{nombre}: {} huecos vacíos. Los Pokémon que ya hay no se tocan.", "{nombre}: {} empty slots. The Pokémon already there are left alone.", libres.len()));
@@ -1328,14 +1490,7 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
             }
         }
         ui.add_space(4.0);
-        for (p, t) in [
-            (Pestana::Inicio, tx("Inicio", "Main")),
-            (Pestana::Encuentro, tx("Encuentro", "Met")),
-            (Pestana::Estadisticas, tx("Estadísticas", "Stats")),
-            (Pestana::Movimientos, tx("Movimientos", "Moves")),
-            (Pestana::Cosmetica, tx("Cosmética", "Cosmetic")),
-            (Pestana::EoVarios, tx("EO/Varios", "OT/Misc")),
-        ] {
+        for (p, t) in pestanas_editor() {
             let activo = self.pestana == p;
             let (r, resp) = ui.allocate_exact_size(vec2(110.0, 42.0), Sense::click());
             let fondo = if activo { TARJETA_HOVER() } else if resp.hovered() { TARJETA() } else { PANEL() };
@@ -1351,10 +1506,31 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
         }
     }
 
+    /// Las pestañas del editor en el teléfono: dos filas de tres.
+    fn pestanas_compactas(&mut self, ui: &mut egui::Ui) {
+        let esp = 6.0;
+        let ancho = ((ui.available_width() - 2.0 * esp) / 3.0).floor();
+        egui::Grid::new("pestanas_movil").spacing([esp, esp]).min_col_width(ancho).show(ui, |ui| {
+            for (k, (p, t)) in pestanas_editor().into_iter().enumerate() {
+                if ui.add_sized([ancho, 34.0], egui::Button::new(t).selected(self.pestana == p)).clicked() {
+                    self.pestana = p;
+                }
+                if k == 2 {
+                    ui.end_row();
+                }
+            }
+        });
+    }
+
     fn cabecera(&mut self, ui: &mut egui::Ui, pk: &Pk5, ahora: f64) {
         let d = self.datos;
         let n = d.n(self.idioma);
         ui.horizontal(|ui| {
+            if compacto() {
+                if let Some(tex) = self.iconos.textura(ui.ctx(), d, pk.especie(), pk.forma()) {
+                    ui.image((tex.id(), vec2(48.0, 48.0)));
+                }
+            }
             ui.label(RichText::new(pk.mote()).size(24.0).strong());
             match pk.sexo() {
                 0 => {
@@ -1405,13 +1581,26 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
             ui.vertical_centered(|ui| {
                 ui.label(RichText::new(tx("El editor está vacío", "The editor is empty")).heading());
                 ui.label(
-                    RichText::new(tx("Haz clic derecho en un Pokémon de la derecha › Ver para editar una copia, o crea uno nuevo en Herramientas › Nuevo Pokémon.", "Right-click a Pokémon on the right › View to edit a copy, or create a new one in Tools › New Pokémon."))
+                    RichText::new(texto_plataforma(tx("Haz clic derecho en un Pokémon de la derecha › Ver para editar una copia, o crea uno nuevo en Herramientas › Nuevo Pokémon.", "Right-click a Pokémon on the right › View to edit a copy, or create a new one in Tools › New Pokémon.")))
                         .color(TEXTO_SUAVE()),
                 );
             });
             return;
         };
+        // Con poca altura (teléfono en horizontal) se desplaza todo junto
+        if compacto() && baja(ui.ctx()) {
+            egui::ScrollArea::vertical().id_salt("editor_bajo").auto_shrink([false, false]).show(ui, |ui| self.ficha_editor(ui, orig, ahora));
+        } else {
+            self.ficha_editor(ui, orig, ahora);
+        }
+    }
+
+    fn ficha_editor(&mut self, ui: &mut egui::Ui, orig: Pk5, ahora: f64) {
         self.cabecera(ui, &orig, ahora);
+        if compacto() {
+            ui.add_space(4.0);
+            self.pestanas_compactas(ui);
+        }
         ui.separator();
         let mut pk = orig.clone();
         let datos = self.datos;
@@ -1450,7 +1639,7 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
             ui.label(RichText::new(tx("Editor de partidas de Pokémon Boundless Black 2", "Save editor for Pokémon Boundless Black 2")).heading());
             ui.label(RichText::new(tf!("Versión {}", "Version {}", crate::actualizar::VERSION)).small().color(TEXTO_SUAVE()));
             ui.add_space(6.0);
-            ui.label(RichText::new(tx("Abre tu .sav o arrástralo a esta ventana. El archivo no se toca hasta que guardes.", "Open your .sav or drag it onto this window. The file isn't touched until you save.")).color(TEXTO_SUAVE()));
+            ui.label(RichText::new(texto_plataforma(tx("Abre tu .sav o arrástralo a esta ventana. El archivo no se toca hasta que guardes.", "Open your .sav or drag it onto this window. The file isn't touched until you save."))).color(TEXTO_SUAVE()));
             ui.add_space(16.0);
             if boton(ui, Glifo::Abrir, tx("Abrir partida...", "Open save file...")).clicked() {
                 self.dialogo_abrir(ahora);
@@ -1474,6 +1663,7 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
                 // (los botones solo reciben clics, así que egui le da el arrastre al
                 // fondo aunque se pulse un botón: se comprueba al final si el ratón
                 // estaba sobre alguno)
+                let ancho_pestana = if compacto() { ((barra.width() - 104.0) / 3.0).clamp(70.0, 118.0) } else { 118.0 };
                 let fondo = ui.interact(barra, egui::Id::unique("arrastrar_ventana"), Sense::click_and_drag());
                 let mut sobre_boton = false;
                 ui.horizontal_centered(|ui| {
@@ -1485,15 +1675,17 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
                         ctx.data_mut(|d| d.insert_temp(id, t.clone()));
                         t
                     });
-                    ui.add_space(4.0);
-                    ui.image((tex.id(), vec2(24.0, 24.0))).on_hover_text("OryzaLab");
-                    ui.add_space(10.0);
+                    if !compacto() {
+                        ui.add_space(4.0);
+                        ui.image((tex.id(), vec2(24.0, 24.0))).on_hover_text("OryzaLab");
+                        ui.add_space(10.0);
+                    }
                     // Pestañas como las de un navegador: la abierta tiene el color del
                     // contenido y baja hasta el borde, así queda unida a él
                     ui.spacing_mut().item_spacing.x = 2.0;
                     for (s, t) in [(Seccion::Editor, "Editor"), (Seccion::Randomizer, "Randomizer"), (Seccion::Ayuda, tx("Ayuda", "Help"))] {
                         let activa = self.seccion == s;
-                        let (r, resp) = ui.allocate_exact_size(vec2(118.0, barra.height()), Sense::click());
+                        let (r, resp) = ui.allocate_exact_size(vec2(ancho_pestana, barra.height()), Sense::click());
                         sobre_boton |= resp.hovered();
                         let forma = egui::Rect::from_min_max(egui::pos2(r.left(), barra.top() + 7.0), egui::pos2(r.right(), barra.bottom()));
                         let p = ui.painter();
@@ -1535,19 +1727,22 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
                             pintar_glifo(ui.painter(), egui::Rect::from_center_size(r.center(), vec2(14.0, 14.0)), g, col);
                             resp.clicked()
                         };
-                        if boton_ventana(ui, Glifo::Cerrar, true, tx("Cerrar", "Close")) {
+                        let ventana = !movil();
+                        if ventana && boton_ventana(ui, Glifo::Cerrar, true, tx("Cerrar", "Close")) {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                         }
-                        if boton_ventana(ui, if maximizada { Glifo::Restaurar } else { Glifo::Maximizar }, false, if maximizada { tx("Restaurar", "Restore") } else { tx("Maximizar", "Maximize") }) {
+                        if ventana && boton_ventana(ui, if maximizada { Glifo::Restaurar } else { Glifo::Maximizar }, false, if maximizada { tx("Restaurar", "Restore") } else { tx("Maximizar", "Maximize") }) {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximizada));
                         }
-                        if boton_ventana(ui, Glifo::Minimizar, false, tx("Minimizar", "Minimize")) {
+                        if ventana && boton_ventana(ui, Glifo::Minimizar, false, tx("Minimizar", "Minimize")) {
                             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                         }
-                        ui.add_space(8.0);
-                        let (r, _) = ui.allocate_exact_size(vec2(1.0, 22.0), Sense::hover());
-                        ui.painter().rect_filled(r, CornerRadius::ZERO, BORDE());
-                        ui.add_space(6.0);
+                        if ventana {
+                            ui.add_space(8.0);
+                            let (r, _) = ui.allocate_exact_size(vec2(1.0, 22.0), Sense::hover());
+                            ui.painter().rect_filled(r, CornerRadius::ZERO, BORDE());
+                            ui.add_space(6.0);
+                        }
                         let g = if self.claro { Glifo::Luna } else { Glifo::Sol };
                         let ayuda = if self.claro { tx("Cambiar a modo oscuro", "Switch to dark mode") } else { tx("Cambiar a modo claro", "Switch to light mode") };
                         if boton_ventana(ui, g, false, ayuda) {
@@ -1574,7 +1769,7 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
                         });
                     });
                 });
-                if !sobre_boton {
+                if !sobre_boton && !movil() {
                     if fondo.drag_started() {
                         ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
                     }
@@ -1587,7 +1782,7 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
 
     /// Sin marco de Windows, los bordes de la ventana se redimensionan a mano.
     fn bordes_redimension(&mut self, ctx: &egui::Context) {
-        if ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
+        if movil() || ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
             return;
         }
         let r = ctx.content_rect();
@@ -1621,14 +1816,18 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
     }
 
     fn pagina_randomizer(&mut self, ui: &mut egui::Ui) {
-        self.random.ui(ui, self.datos, &mut self.iconos);
+        if movil() {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| self.random.ui(ui, self.datos, &mut self.iconos));
+        } else {
+            self.random.ui(ui, self.datos, &mut self.iconos);
+        }
     }
 
     fn pagina_ayuda(&mut self, ui: &mut egui::Ui) {
         let seccion = |ui: &mut egui::Ui, titulo: &str, archivo: &str, lineas: &[&str]| {
             marco(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
+                fila(ui, |ui| {
                     ui.label(RichText::new(titulo).size(18.0).strong());
                     egui::Frame::new().fill(ACENTO_SUAVE()).corner_radius(CornerRadius::same(6)).inner_margin(egui::Margin::symmetric(8, 2)).show(ui, |ui| {
                         ui.label(RichText::new(archivo).monospace().color(TEXTO()));
@@ -1638,7 +1837,7 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
                 for l in lineas {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new("•").color(ACENTO()));
-                        ui.label(*l);
+                        ui.label(texto_plataforma(l));
                     });
                 }
             });
@@ -1667,11 +1866,13 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
                 tx("Si desmarcas «Ocultos» en los iniciales, verás antes qué tres Pokémon te tocarán con esa semilla.", "If you untick \"Hidden\" for the starters, you'll see beforehand which three Pokémon you'll get with that seed."),
                 tx("Se crea una ROM nueva y un .txt con los cambios; la ROM original nunca se modifica. Usa una partida nueva.", "A new ROM and a .txt with the changes are created; the original ROM is never modified. Start a new game."),
             ]);
+            if !movil() {
             seccion(ui, tx("Atajos", "Shortcuts"), tx("teclado", "keyboard"), &[
                 tx("Ctrl+O: abrir · Ctrl+S: guardar como", "Ctrl+O: open · Ctrl+S: save as"),
                 tx("Ctrl+Z: deshacer · Ctrl+Y (o Ctrl+Mayús+Z): rehacer", "Ctrl+Z: undo · Ctrl+Y (or Ctrl+Shift+Z): redo"),
                 tx("Lupa (− / +) en la parte derecha: tamaño de las casillas. La línea entre el editor y las cajas se puede arrastrar.", "Magnifier (− / +) on the right: slot size. The line between the editor and the boxes can be dragged."),
             ]);
+            }
             seccion(ui, tx("Consejos", "Tips"), tx("seguridad", "safety"), &[
                 tx("Haz una copia de tu partida antes de editarla.", "Make a backup of your save before editing it."),
                 tx("OryzaLab recalcula las sumas de comprobación y el resumen SHA-256 que exige Boundless; otros editores no lo hacen y el juego da la partida por borrada.", "OryzaLab recalculates the checksums and the SHA-256 digest Boundless requires; other editors don't, and the game then treats the save as deleted."),
@@ -1693,7 +1894,7 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
             .inner_margin(egui::Margin::same(22));
         let mut accion = 0; // 1 guardar, 2 no guardar, 3 cancelar
         egui::Modal::new(egui::Id::unique("modal_salir")).frame(frame).show(ctx, |ui| {
-            ui.set_width(470.0);
+            ui.set_width(470.0_f32.min(ancho_max(ctx) - if movil() { 64.0 } else { 24.0 }));
             ui.horizontal(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::hover());
                 // Triángulo de aviso dibujado
@@ -1735,6 +1936,7 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
         match accion {
             1 => {
                 self.pedir_salir = false;
+                self.salir_al_guardar = self.ruta.is_none();
                 let ok = match self.ruta.clone() {
                     Some(r) => self.guardar_en(r, ahora),
                     None => self.dialogo_guardar_como(ahora),
@@ -1787,7 +1989,7 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
             .resizable(false)
             .collapsible(false)
             .show(ctx, |ui| {
-                ui.set_width(440.0);
+                ui.set_width(440.0_f32.min(ancho_max(ctx) - 24.0));
                 ui.label(RichText::new(tf!("Hay una versión nueva de OryzaLab: {}", "There's a new version of OryzaLab: {}", n.version)).strong().size(17.0));
                 ui.label(RichText::new(tf!("Tienes la {}. ¿Quieres actualizar?", "You have {}. Do you want to update?", crate::actualizar::VERSION)).color(TEXTO_SUAVE()));
                 if !n.notas.trim().is_empty() {
@@ -1805,7 +2007,7 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
                         accion = 2;
                     }
                     if n.descarga.is_some() {
-                        let b = egui::Button::new(RichText::new(tx("Actualizar ahora", "Update now")).strong().color(Color32::WHITE)).fill(ACENTO()).min_size(vec2(140.0, 32.0));
+                        let b = egui::Button::new(RichText::new(if movil() { tx("Descargar", "Download") } else { tx("Actualizar ahora", "Update now") }).strong().color(Color32::WHITE)).fill(ACENTO()).min_size(vec2(140.0, 32.0));
                         if ui.add(b).clicked() {
                             accion = 1;
                         }
@@ -1813,6 +2015,13 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
                 });
             });
         match accion {
+            // Android descarga e instala el APK por su cuenta
+            #[cfg(target_os = "android")]
+            1 => {
+                ctx.open_url(egui::OpenUrl::new_tab(n.descarga.clone().unwrap_or(n.pagina)));
+                self.novedad = None;
+            }
+            #[cfg(not(target_os = "android"))]
             1 => {
                 if self.sav.as_ref().map(|s| s.hay_cambios()).unwrap_or(false) || self.editor_con_cambios() {
                     self.avisar(tx("Guarda la partida (y coloca el Pokémon del editor) antes de actualizar.", "Save the file (and place the editor's Pokémon) before updating."), true, ahora);
@@ -1841,11 +2050,17 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
             egui::Window::new(tx("Mochila", "Bag"))
                 .open(&mut abierto)
                 .default_pos([150.0, 80.0])
-                .default_size([640.0, 560.0])
+                .default_size([640.0_f32.min(ancho_max(ctx)), if movil() { ctx.content_rect().height() - 70.0 } else { 560.0 }])
+                .max_width(if compacto() { ancho_max(ctx) } else { f32::INFINITY })
                 .collapsible(false)
                 .show(ctx, |ui| {
-                    if let Some(sav) = self.sav.as_mut() {
-                        mochila::mostrar(ui, sav, self.datos, self.idioma, &mut self.mochila, &mut msg);
+                    let bajo = baja(ui.ctx());
+                    let Some(sav) = self.sav.as_mut() else { return };
+                    let mut dentro = |ui: &mut egui::Ui| mochila::mostrar(ui, sav, self.datos, self.idioma, &mut self.mochila, &mut msg);
+                    if bajo {
+                        egui::ScrollArea::vertical().id_salt("mochila_baja").show(ui, dentro);
+                    } else {
+                        dentro(ui);
                     }
                 });
             if let Some(m) = msg {
@@ -1856,7 +2071,7 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
         if self.ver_avisos {
             let avisos = self.sav.as_ref().map(|s| s.avisos.clone()).unwrap_or_default();
             let mut abierto = true;
-            egui::Window::new(tx("Avisos de la partida", "Save file warnings")).open(&mut abierto).collapsible(false).default_width(480.0).show(ctx, |ui| {
+            egui::Window::new(tx("Avisos de la partida", "Save file warnings")).open(&mut abierto).collapsible(false).default_width(480.0_f32.min(ancho_max(ctx))).show(ctx, |ui| {
                 if avisos.is_empty() {
                     ui.label(tx("Todas las sumas de comprobación están bien y no hay Pokémon corruptos.", "All checksums are fine and there are no corrupt Pokémon."));
                 }
@@ -1881,7 +2096,27 @@ They only exist in ROMs randomized with that option: in a normal Boundless Black
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        // En Android la ventana llega por debajo de las barras del sistema y del
+        // teclado: se dibuja solo en la zona libre
+        #[cfg(target_os = "android")]
+        {
+            let zona = ui.ctx().content_rect();
+            ui.scope_builder(egui::UiBuilder::new().max_rect(zona), |ui| self.dibujar(ui));
+            plataforma::android::salida(ui.ctx());
+        }
+        #[cfg(not(target_os = "android"))]
         self.dibujar(ui);
+    }
+
+    #[cfg(target_os = "android")]
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        plataforma::android::entrada(ctx, raw);
+    }
+
+    /// Color detrás de las barras de Android
+    #[cfg(target_os = "android")]
+    fn clear_color(&self, _v: &egui::Visuals) -> [f32; 4] {
+        BARRA().to_normalized_gamma_f32()
     }
 }
 
@@ -1890,6 +2125,9 @@ impl App {
     pub fn dibujar(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let ahora = ctx.input(|i| i.time);
+        plataforma::set_compacto(movil() && ctx.content_rect().width() < 1000.0);
+        #[cfg(target_os = "android")]
+        self.archivos_elegidos(&ctx, ahora);
 
         let soltado = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()));
         if let Some(r) = soltado {
@@ -1902,9 +2140,20 @@ impl App {
             }
         }
         let pendiente_salir = self.sav.as_ref().map(|s| s.hay_cambios()).unwrap_or(false) || self.editor_con_cambios();
-        if ctx.input(|i| i.viewport().close_requested()) && !self.salir_ya && pendiente_salir {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.pedir_salir = true;
+        if ctx.input(|i| i.viewport().close_requested()) {
+            if !self.salir_ya && pendiente_salir {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.pedir_salir = true;
+            } else {
+                // En Android el bucle se queda esperando otro toque si la
+                // actividad no se cierra a la vez
+                #[cfg(target_os = "android")]
+                plataforma::android::cerrar();
+            }
+        }
+        #[cfg(target_os = "android")]
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::BrowserBack)) {
+            self.atras(&ctx, pendiente_salir);
         }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::O)) {
             self.dialogo_abrir(ahora);
@@ -1918,7 +2167,11 @@ impl App {
                 i.consume_key(egui::Modifiers::COMMAND, egui::Key::Y) || i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::Z)
             });
             let deshacer = ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Z));
-            if deshacer || rehacer {
+            // Lo pedido en el menú se hace aquí, antes de tomar la instantánea; si
+            // no, contaría como un cambio nuevo en la partida
+            let menu = self.pedir_historial.take();
+            let rehacer = rehacer || menu == Some(true);
+            if deshacer || rehacer || menu.is_some() {
                 if let Some(id) = ctx.memory(|m| m.focused()) {
                     ctx.memory_mut(|m| m.surrender_focus(id));
                 }
@@ -1931,12 +2184,13 @@ impl App {
         }
         let antes = self.sav.as_ref().map(Instantanea::de);
 
+        let margen = if compacto() { egui::Margin::symmetric(10, 10) } else { egui::Margin::symmetric(28, 18) };
         self.barra_titulo(ui);
         self.bordes_redimension(&ctx);
         if self.seccion == Seccion::Randomizer {
-            egui::CentralPanel::default().frame(egui::Frame::new().fill(FONDO()).inner_margin(egui::Margin::symmetric(28, 18))).show(ui, |ui| self.pagina_randomizer(ui));
+            egui::CentralPanel::default().frame(egui::Frame::new().fill(FONDO()).inner_margin(margen)).show(ui, |ui| self.pagina_randomizer(ui));
         } else if self.seccion == Seccion::Ayuda {
-            egui::CentralPanel::default().frame(egui::Frame::new().fill(FONDO()).inner_margin(egui::Margin::symmetric(28, 18))).show(ui, |ui| self.pagina_ayuda(ui));
+            egui::CentralPanel::default().frame(egui::Frame::new().fill(FONDO()).inner_margin(margen)).show(ui, |ui| self.pagina_ayuda(ui));
         } else {
             self.menu(ui, ahora);
             self.barra_estado(ui, ahora);
@@ -1945,12 +2199,39 @@ impl App {
             // nada más que dibujar
         } else if self.sav.is_none() {
             egui::CentralPanel::default().frame(egui::Frame::new().fill(FONDO())).show(ui, |ui| self.bienvenida(ui, ahora));
+        } else if compacto() {
+            // Teléfono: las cajas o el editor, con dos botones abajo
+            egui::Panel::bottom("vista")
+                .frame(egui::Frame::new().fill(BARRA()).inner_margin(egui::Margin::symmetric(10, 6)))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let ancho = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
+                        for (v, t) in [(Vista::Cajas, tx("Cajas y equipo", "Boxes & party")), (Vista::Editor, tx("Editar Pokémon", "Edit Pokémon"))] {
+                            if ui.add_sized([ancho, 42.0], egui::Button::new(RichText::new(t).strong()).selected(self.vista == v)).clicked() {
+                                self.vista = v;
+                            }
+                        }
+                    });
+                });
+            egui::CentralPanel::default().frame(egui::Frame::new().fill(PANEL()).inner_margin(egui::Margin::same(12))).show(ui, |ui| match self.vista {
+                Vista::Cajas => {
+                    let ancho = ui.available_width();
+                    egui::ScrollArea::both().auto_shrink([false, false]).show(ui, |ui| self.panel_derecho(ui, ahora, ancho));
+                }
+                Vista::Editor => self.panel_editor(ui, ahora),
+            });
         } else {
             egui::Panel::left("pestanas")
                 .resizable(false)
                 .exact_size(126.0)
                 .frame(egui::Frame::new().fill(FONDO()).inner_margin(egui::Margin::same(8)))
-                .show(ui, |ui| self.columna_pestanas(ui));
+                .show(ui, |ui| {
+                    if movil() {
+                        egui::ScrollArea::vertical().show(ui, |ui| self.columna_pestanas(ui));
+                    } else {
+                        self.columna_pestanas(ui);
+                    }
+                });
             // Línea divisoria arrastrable: más sitio para las cajas o para el editor
             egui::Panel::right("derecha")
                 .resizable(true)
@@ -1991,6 +2272,32 @@ impl App {
             }
         }
     }
+}
+
+fn pestanas_editor() -> [(Pestana, &'static str); 6] {
+    [
+        (Pestana::Inicio, tx("Inicio", "Main")),
+        (Pestana::Encuentro, tx("Encuentro", "Met")),
+        (Pestana::Estadisticas, tx("Estadísticas", "Stats")),
+        (Pestana::Movimientos, tx("Movimientos", "Moves")),
+        (Pestana::Cosmetica, tx("Cosmética", "Cosmetic")),
+        (Pestana::EoVarios, tx("EO/Varios", "OT/Misc")),
+    ]
+}
+
+/// Ancho máximo de una ventana sin salirse de la pantalla.
+fn ancho_max(ctx: &egui::Context) -> f32 {
+    ctx.content_rect().width() - 16.0
+}
+
+/// ¿Pantalla de poca altura? (teléfono en horizontal)
+fn baja(ctx: &egui::Context) -> bool {
+    movil() && ctx.content_rect().height() < 500.0
+}
+
+/// Texto del atajo de teclado (en el teléfono no hay).
+fn atajo(t: &str) -> &str {
+    if movil() { "" } else { t }
 }
 
 /// Muestra las notas de una release (markdown de GitHub) sin los símbolos:

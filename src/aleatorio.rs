@@ -2,6 +2,7 @@
 //! ROM nueva aleatorizada. La ROM no se guarda en memoria: se lee al cargarla
 //! (para mostrar qué juego es) y otra vez al aleatorizar, en segundo plano.
 
+use crate::plataforma::{self, compacto, misma_ruta, movil, texto};
 use crate::widgets::*;
 use boundless::datos::Datos;
 use boundless::random::{
@@ -25,6 +26,15 @@ enum Sub {
     Dificultad,
 }
 
+/// Registro de cambios: en Windows se guarda junto a la ROM; en Android hay que
+/// elegir dónde, así que se ofrece después (nombre y texto).
+enum Registro {
+    #[cfg_attr(target_os = "android", allow(dead_code))]
+    Guardado(PathBuf),
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    Pendiente(String, String),
+}
+
 pub struct EstadoRandom {
     ruta: Option<PathBuf>,
     info: Option<InfoRom>,
@@ -32,9 +42,10 @@ pub struct EstadoRandom {
     semilla: String,
     sub: Sub,
     carga: Option<Receiver<Result<(PathBuf, InfoRom), String>>>,
-    trabajo: Option<Receiver<Result<(PathBuf, PathBuf), String>>>,
+    trabajo: Option<Receiver<Result<(PathBuf, Registro), String>>>,
     /// Último resultado: (correcto, texto)
     mensaje: Option<(bool, String)>,
+    registro: Option<(String, String)>,
     /// Los iniciales que tocarán no se enseñan hasta jugar
     iniciales_ocultos: bool,
     nacional: Vec<u16>,
@@ -67,6 +78,7 @@ impl Default for EstadoRandom {
             carga: None,
             trabajo: None,
             mensaje: None,
+            registro: None,
             iniciales_ocultos: true,
             nacional: Vec::new(),
             buscar_movs: String::new(),
@@ -87,7 +99,7 @@ impl EstadoRandom {
         let (tx_, rx) = channel();
         let nacional = self.nacional.clone();
         std::thread::spawn(move || {
-            let r = std::fs::read(&ruta)
+            let r = plataforma::leer(&ruta)
                 .map_err(|e| tf!("No se pudo leer la ROM: {e}", "Couldn't read the ROM: {e}"))
                 .and_then(Nds::abrir)
                 .and_then(|nds| leer_info(&nds, &nacional))
@@ -98,6 +110,29 @@ impl EstadoRandom {
         self.mensaje = None;
     }
 
+    #[cfg(target_os = "android")]
+    fn dialogo_abrir(&mut self) {
+        plataforma::android::pedir_abrir(plataforma::Uso::AbrirRom);
+    }
+
+    #[cfg(target_os = "android")]
+    fn dialogo_guardar(&mut self) {
+        let Some(origen) = &self.ruta else { return };
+        let base = origen.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "ROM".into());
+        plataforma::android::pedir_crear(plataforma::Uso::GuardarRom, &format!("{base} (Random).nds"));
+    }
+
+    /// Escribe el registro de cambios donde se ha elegido.
+    #[cfg(target_os = "android")]
+    pub fn guardar_registro(&mut self, ruta: PathBuf) {
+        let Some((_, t)) = &self.registro else { return };
+        self.mensaje = Some(match plataforma::escribir(&ruta, t.as_bytes()) {
+            Ok(()) => (true, tx("Registro de cambios guardado.", "Change log saved.").into()),
+            Err(e) => (false, tf!("No se pudo guardar el registro: {e}", "Couldn't save the log: {e}")),
+        });
+    }
+
+    #[cfg(not(target_os = "android"))]
     fn dialogo_abrir(&mut self) {
         let mut d = rfd::FileDialog::new().add_filter(tx("ROM de DS (.nds)", "DS ROM (.nds)"), &["nds"]).add_filter(tx("Todos", "All"), &["*"]);
         if let Some(dir) = self.ruta.as_ref().and_then(|r| r.parent()) {
@@ -108,7 +143,8 @@ impl EstadoRandom {
         }
     }
 
-    fn dialogo_guardar(&mut self, nacional: &[u16]) {
+    #[cfg(not(target_os = "android"))]
+    fn dialogo_guardar(&mut self) {
         let Some(origen) = self.ruta.clone() else { return };
         let base = origen.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "ROM".into());
         let mut d = rfd::FileDialog::new().add_filter(tx("ROM de DS (.nds)", "DS ROM (.nds)"), &["nds"]).set_file_name(format!("{base} (Random).nds"));
@@ -119,28 +155,42 @@ impl EstadoRandom {
         if salida.extension().is_none() {
             salida.set_extension("nds");
         }
+        self.guardar(salida);
+    }
+
+    /// Aleatoriza en segundo plano y guarda la ROM nueva en `salida`.
+    pub fn guardar(&mut self, salida: PathBuf) {
+        let Some(origen) = self.ruta.clone() else { return };
+        if self.ocupado() {
+            return;
+        }
         if misma_ruta(&salida, &origen) {
             self.mensaje = Some((false, tx("Elige otro nombre: la ROM original no se sobrescribe.", "Pick another name: the original ROM is never overwritten.").into()));
             return;
         }
         let op = self.op.clone();
         let semilla = semilla_num(&self.semilla);
-        let nacional = nacional.to_vec();
+        let nacional = self.nacional.clone();
         let (tx_, rx) = channel();
         std::thread::spawn(move || {
-            let r = (|| -> Result<(PathBuf, PathBuf), String> {
-                let datos = std::fs::read(&origen).map_err(|e| tf!("No se pudo leer la ROM: {e}", "Couldn't read the ROM: {e}"))?;
+            let r = (|| -> Result<(PathBuf, Registro), String> {
+                let datos = plataforma::leer(&origen).map_err(|e| tf!("No se pudo leer la ROM: {e}", "Couldn't read the ROM: {e}"))?;
                 let mut nds = Nds::abrir(datos)?;
                 let log = aleatorizar(&mut nds, &op, semilla, &nacional)?;
-                std::fs::write(&salida, &nds.datos).map_err(|e| tf!("No se pudo guardar la ROM: {e}", "Couldn't save the ROM: {e}"))?;
+                plataforma::escribir(&salida, &nds.datos).map_err(|e| tf!("No se pudo guardar la ROM: {e}", "Couldn't save the ROM: {e}"))?;
+                if cfg!(target_os = "android") {
+                    let nombre = salida.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+                    return Ok((salida, Registro::Pendiente(format!("{nombre}.txt"), log)));
+                }
                 let ruta_log = salida.with_extension("txt");
                 std::fs::write(&ruta_log, log).map_err(|e| tf!("No se pudo guardar el registro: {e}", "Couldn't save the log: {e}"))?;
-                Ok((salida, ruta_log))
+                Ok((salida, Registro::Guardado(ruta_log)))
             })();
             let _ = tx_.send(r);
         });
         self.trabajo = Some(rx);
         self.mensaje = None;
+        self.registro = None;
     }
 
     fn recibir(&mut self, ctx: &egui::Context) {
@@ -163,7 +213,16 @@ impl EstadoRandom {
             match rx.try_recv() {
                 Ok(Ok((rom, log))) => {
                     let n = |p: &Path| p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-                    self.mensaje = Some((true, tf!("Guardada «{}» (registro de cambios en «{}»).", "Saved \"{}\" (change log in \"{}\").", n(&rom), n(&log))));
+                    self.mensaje = Some((
+                        true,
+                        match log {
+                            Registro::Guardado(log) => tf!("Guardada «{}» (registro de cambios en «{}»).", "Saved \"{}\" (change log in \"{}\").", n(&rom), n(&log)),
+                            Registro::Pendiente(nombre, t) => {
+                                self.registro = Some((nombre, t));
+                                tf!("Guardada «{}».", "Saved \"{}\".", n(&rom))
+                            }
+                        },
+                    ));
                     self.trabajo = None;
                 }
                 Ok(Err(e)) => {
@@ -183,6 +242,9 @@ impl EstadoRandom {
         self.recibir(ui.ctx());
         ui.horizontal(|ui| {
             ui.label(RichText::new("Randomizer").size(24.0).strong());
+            if compacto() {
+                return;
+            }
             ui.add_space(8.0);
             ui.label(RichText::new(tx("Pokémon Negro 2 y Boundless Black 2, en español o en inglés", "Pokémon Black 2 and Boundless Black 2, in Spanish or English")).color(TEXTO_SUAVE()));
         });
@@ -216,11 +278,11 @@ impl EstadoRandom {
                         );
                     });
                 } else {
-                    ui.label(RichText::new(tx("Abre una ROM o arrástrala a la ventana.", "Open a ROM or drag it onto the window.")).color(TEXTO_SUAVE()));
+                    ui.label(RichText::new(texto(tx("Abre una ROM o arrástrala a la ventana.", "Open a ROM or drag it onto the window."))).color(TEXTO_SUAVE()));
                 }
             });
             ui.add_space(6.0);
-            ui.horizontal(|ui| {
+            fila(ui, |ui| {
                 ui.label(tx("Semilla", "Seed"));
                 ui.add(egui::TextEdit::singleline(&mut self.semilla).desired_width(140.0));
                 if boton(ui, Glifo::Dados, "").on_hover_text(tx("Semilla nueva", "New seed")).clicked() {
@@ -229,17 +291,23 @@ impl EstadoRandom {
                 ui.label(RichText::new(tx("Con la misma semilla y opciones sale la misma ROM.", "The same seed and options give the same ROM.")).small().color(TEXTO_SUAVE()));
             });
             ui.add_space(6.0);
-            ui.horizontal(|ui| {
+            fila(ui, |ui| {
                 let listo = self.info.is_some() && !self.ocupado();
                 let r = ui.add_enabled_ui(listo, |ui| boton_color(ui, Glifo::Guardar, tx("Aleatorizar y guardar...", "Randomize and save..."), ACENTO())).inner;
                 if r.clicked() && listo {
-                    self.dialogo_guardar(&datos.nacional);
+                    self.dialogo_guardar();
                 }
                 if self.trabajo.is_some() {
                     ui.spinner();
                     ui.label(tx("Aleatorizando...", "Randomizing..."));
                 } else if let Some((ok, m)) = &self.mensaje {
                     ui.label(RichText::new(m).color(if *ok { OK() } else { ERROR() }));
+                }
+                #[cfg(target_os = "android")]
+                if let Some((nombre, _)) = &self.registro {
+                    if ui.button(tx("Guardar el registro de cambios...", "Save the change log...")).clicked() {
+                        plataforma::android::pedir_crear(plataforma::Uso::GuardarRegistro, nombre);
+                    }
                 }
             });
             ui.label(
@@ -259,8 +327,8 @@ impl EstadoRandom {
         let esquina = CornerRadius { nw: if primera { 0 } else { 10 }, ne: 10, sw: 10, se: 10 };
         egui::Frame::new().fill(PANEL()).corner_radius(esquina).inner_margin(egui::Margin::same(14)).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.set_min_height(ui.available_height());
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            // En el teléfono se desplaza la página entera
+            let mut contenido = |ui: &mut egui::Ui| {
                 let info = self.info.as_ref();
                 let op = &mut self.op;
                 match self.sub {
@@ -279,7 +347,13 @@ impl EstadoRandom {
                     Sub::Objetos => objetos(ui, op, info.map(|i| i.juego)),
                     Sub::Dificultad => dificultad(ui, op, info.map(|i| i.ases_lideres)),
                 }
-            });
+            };
+            if movil() {
+                contenido(ui);
+            } else {
+                ui.set_min_height(ui.available_height());
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, contenido);
+            }
         });
     }
 
@@ -296,6 +370,22 @@ impl EstadoRandom {
             (Sub::Objetos, tx("Objetos", "Items")),
             (Sub::Dificultad, tx("Dificultad", "Difficulty")),
         ];
+        if compacto() {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                for (s, t) in lista {
+                    if ui.add(egui::Button::new(t).selected(self.sub == s)).clicked() {
+                        self.sub = s;
+                    }
+                }
+            });
+            ui.horizontal(|ui| {
+                if ui.button(tx("Restaurar opciones", "Reset options")).clicked() {
+                    self.op = EstadoRandom::default().op;
+                }
+            });
+            return false;
+        }
         let fuente = egui::FontId::proportional(13.5);
         let anchos: Vec<f32> = lista.iter().map(|(_, t)| ui.painter().layout_no_wrap(t.to_string(), fuente.clone(), TEXTO()).size().x).collect();
         let total: f32 = anchos.iter().sum();
@@ -343,13 +433,6 @@ impl EstadoRandom {
         // Sin hueco entre las pestañas y el panel
         ui.add_space(-ui.spacing().item_spacing.y);
         self.sub == Sub::Pokemon
-    }
-}
-
-fn misma_ruta(a: &Path, b: &Path) -> bool {
-    match (a.canonicalize(), b.canonicalize()) {
-        (Ok(x), Ok(y)) => x == y,
-        _ => a == b,
     }
 }
 
@@ -405,14 +488,14 @@ fn modo3(ui: &mut egui::Ui, v: &mut Modo3) {
 }
 
 fn porcentaje(ui: &mut egui::Ui, texto: &str, v: &mut i32) {
-    ui.horizontal(|ui| {
+    fila(ui, |ui| {
         ui.label(texto);
         ui.add(egui::Slider::new(v, -50..=100).suffix(" %"));
     });
 }
 
 fn deslizador_u8(ui: &mut egui::Ui, texto: &str, v: &mut u8, rango: std::ops::RangeInclusive<u8>, sufijo: &str) {
-    ui.horizontal(|ui| {
+    fila(ui, |ui| {
         ui.label(texto);
         ui.add(egui::Slider::new(v, rango).suffix(sufijo));
     });
@@ -931,7 +1014,7 @@ fn aplicar_dificultad(op: &mut Opciones) {
 
 fn dificultad(ui: &mut egui::Ui, op: &mut Opciones, ases: Option<[u8; 8]>) {
     bloque(ui, tx("Dificultad", "Difficulty"), |ui| {
-        ui.horizontal(|ui| {
+        fila(ui, |ui| {
             let antes = op.dificultad;
             ui.radio_value(&mut op.dificultad, Dificultad::Normal, tx("Normal", "Normal"));
             ui.radio_value(&mut op.dificultad, Dificultad::Dificil, tx("Difícil", "Hard"));
@@ -972,7 +1055,7 @@ fn dificultad(ui: &mut egui::Ui, op: &mut Opciones, ases: Option<[u8; 8]>) {
             ),
         );
         ui.add_enabled_ui(esc.activo, |ui| {
-            ui.horizontal(|ui| {
+            fila(ui, |ui| {
                 ui.checkbox(&mut esc.a_salvajes, tx("Aplicar a los salvajes", "Apply to wild Pokémon"));
                 ui.checkbox(&mut esc.a_entrenadores, tx("Aplicar a los entrenadores", "Apply to trainers"));
             });
@@ -981,49 +1064,51 @@ fn dificultad(ui: &mut egui::Ui, op: &mut Opciones, ases: Option<[u8; 8]>) {
                 nota(ui, tx("Elige «Personalizada» para cambiar la tabla.", "Choose \"Custom\" to change the table."));
             }
             ui.add_enabled_ui(editable, |ui| {
-                egui::Grid::new("tabla_tramos").striped(true).spacing(vec2(18.0, 4.0)).show(ui, |ui| {
-                    ui.label(RichText::new(tx("Tramo", "Stage")).strong());
-                    ui.label(RichText::new(tx("Hasta nivel", "Up to level")).strong());
-                    ui.label(RichText::new(tx("Estadísticas mín.", "Min. stats")).strong());
-                    ui.label(RichText::new(tx("Estadísticas máx.", "Max. stats")).strong());
-                    ui.label(RichText::new(tx("Potencia máx. de ataques", "Max. move power")).strong());
-                    ui.end_row();
-                    for t in 0..TRAMOS {
-                        ui.label(nombre_tramo(t));
-                        let hasta = match ases {
-                            Some(a) if t < 8 && a[t] > 0 => a[t].to_string(),
-                            Some(_) if t == 8 => "100".into(),
-                            _ => "-".into(),
-                        };
-                        ui.label(RichText::new(hasta).color(TEXTO_SUAVE()));
-                        ui.add(egui::DragValue::new(&mut esc.ebs_min[t]).range(0..=999).speed(5));
-                        ui.add(egui::DragValue::new(&mut esc.ebs_max[t]).range(0..=999).speed(5));
-                        if esc.ebs_min[t] > esc.ebs_max[t] {
-                            esc.ebs_min[t] = esc.ebs_max[t];
-                        }
-                        ui.horizontal(|ui| {
-                            let mut libre = esc.potencia[t] >= POTENCIA_LIBRE;
-                            if libre {
-                                ui.add_enabled_ui(false, |ui| ui.add_sized([44.0, 20.0], egui::DragValue::new(&mut 0u8).custom_formatter(|_, _| "-".into())));
-                            } else {
-                                ui.add_sized([44.0, 20.0], egui::DragValue::new(&mut esc.potencia[t]).range(10..=250).speed(1));
-                            }
-                            if ui.checkbox(&mut libre, tx("sin límite", "no limit")).changed() {
-                                esc.potencia[t] = if libre {
-                                    POTENCIA_LIBRE
-                                } else {
-                                    // Lo mismo que el tramo anterior (o 60)
-                                    (0..t).rev().map(|k| esc.potencia[k]).find(|&p| p < POTENCIA_LIBRE).unwrap_or(60)
-                                };
-                            }
-                        });
+                ancha(ui, "ancha_tramos", |ui| {
+                    egui::Grid::new("tabla_tramos").striped(true).spacing(vec2(18.0, 4.0)).show(ui, |ui| {
+                        ui.label(RichText::new(tx("Tramo", "Stage")).strong());
+                        ui.label(RichText::new(tx("Hasta nivel", "Up to level")).strong());
+                        ui.label(RichText::new(tx("Estadísticas mín.", "Min. stats")).strong());
+                        ui.label(RichText::new(tx("Estadísticas máx.", "Max. stats")).strong());
+                        ui.label(RichText::new(tx("Potencia máx. de ataques", "Max. move power")).strong());
                         ui.end_row();
-                    }
+                        for t in 0..TRAMOS {
+                            ui.label(nombre_tramo(t));
+                            let hasta = match ases {
+                                Some(a) if t < 8 && a[t] > 0 => a[t].to_string(),
+                                Some(_) if t == 8 => "100".into(),
+                                _ => "-".into(),
+                            };
+                            ui.label(RichText::new(hasta).color(TEXTO_SUAVE()));
+                            ui.add(egui::DragValue::new(&mut esc.ebs_min[t]).range(0..=999).speed(5));
+                            ui.add(egui::DragValue::new(&mut esc.ebs_max[t]).range(0..=999).speed(5));
+                            if esc.ebs_min[t] > esc.ebs_max[t] {
+                                esc.ebs_min[t] = esc.ebs_max[t];
+                            }
+                            ui.horizontal(|ui| {
+                                let mut libre = esc.potencia[t] >= POTENCIA_LIBRE;
+                                if libre {
+                                    ui.add_enabled_ui(false, |ui| ui.add_sized([44.0, 20.0], egui::DragValue::new(&mut 0u8).custom_formatter(|_, _| "-".into())));
+                                } else {
+                                    ui.add_sized([44.0, 20.0], egui::DragValue::new(&mut esc.potencia[t]).range(10..=250).speed(1));
+                                }
+                                if ui.checkbox(&mut libre, tx("sin límite", "no limit")).changed() {
+                                    esc.potencia[t] = if libre {
+                                        POTENCIA_LIBRE
+                                    } else {
+                                        // Lo mismo que el tramo anterior (o 60)
+                                        (0..t).rev().map(|k| esc.potencia[k]).find(|&p| p < POTENCIA_LIBRE).unwrap_or(60)
+                                    };
+                                }
+                            });
+                            ui.end_row();
+                        }
+                    });
                 });
                 nota(ui, tx("Referencias: Caterpie 195, Metapod 205, Fletchinder 382, Lucario 525, Garchomp 600. 999 = sin límite.", "Reference: Caterpie 195, Metapod 205, Fletchinder 382, Lucario 525, Garchomp 600. 999 = no limit."));
                 nota(ui, tx("Potencia: Pistola Agua 40, Placaje 50, Mordisco 60, Rayo 90, Hidrobomba 110.", "Power: Water Gun 40, Tackle 50, Bite 60, Thunderbolt 90, Hydro Pump 110."));
                 ui.add_space(8.0);
-                ui.horizontal(|ui| {
+                fila(ui, |ui| {
                     ui.label(tx("Solo evoluciones finales desde", "Fully evolved only from"));
                     let mut v = esc.final_desde.min(TRAMOS);
                     egui::ComboBox::from_id_salt("final_desde")
@@ -1037,7 +1122,7 @@ fn dificultad(ui: &mut egui::Ui, op: &mut Opciones, ases: Option<[u8; 8]>) {
                     esc.final_desde = v;
                 });
                 ui.add_space(6.0);
-                ui.horizontal(|ui| {
+                fila(ui, |ui| {
                     if ui.button(tx("Copiar valores de Normal", "Copy Normal values")).clicked() {
                         esc.tomar_valores(&Escalado::default());
                     }

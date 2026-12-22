@@ -9,6 +9,9 @@ pub mod random;
 pub mod movs_nuevos;
 pub mod huevos;
 
+/// Versión de OryzaLab (la misma en Windows y en Android).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 use datos::{Datos, Idioma};
 use pk5::Pk5;
 use sav::Entrenador;

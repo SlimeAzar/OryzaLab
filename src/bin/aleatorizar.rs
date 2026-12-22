@@ -138,13 +138,18 @@ fn main() {
     // Objetos de NPC: OBJ_NPC=1 aleatorios, OBJ_NPC=mezclar
     let npc = std::env::var("OBJ_NPC").ok().map(|v| if v == "mezclar" { boundless::random::Modo3::Mezclar } else { boundless::random::Modo3::Aleatorio });
     op.objetos_npc = npc.unwrap_or(boundless::random::Modo3::SinCambios);
+    op.mochila_entrenadores = true;
+    // Las opciones con las que se abre la app (para comparar con ella)
+    if std::env::var("POR_DEFECTO").is_ok() {
+        op = Opciones::default();
+        op.aprendizaje = boundless::random::ModoMovs::MismoTipo;
+    }
     if std::env::var("SOLO_TIENDAS").is_ok() {
         // Solo las tiendas, para probar con una ROM ya preparada
         op = Opciones::default();
         op.tiendas = true;
         op.tiendas_mt = true;
     }
-    op.mochila_entrenadores = true;
     if std::env::var("SOLO_MOCHILA").is_ok() {
         op = Opciones::default();
         op.mochila_entrenadores = true;

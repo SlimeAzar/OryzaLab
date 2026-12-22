@@ -1,0 +1,27 @@
+# Versión para Android. Usa el mismo código que la de Windows (../src); se
+# compila aparte porque Android carga una biblioteca en vez de un programa.
+# El APK se crea con: python herramientas/crear_apk.py
+[package]
+name = "oryzalab-android"
+version = "0.0.0" # la versión que se muestra es la de ../Cargo.toml
+edition = "2021"
+publish = false
+
+[workspace]
+
+[lib]
+name = "oryzalab"
+crate-type = ["cdylib"]
+
+[dependencies]
+boundless = { package = "oryzalab", path = ".." }
+eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "android-native-activity"] }
+winit = { version = "0.30", default-features = false, features = ["android-native-activity"] }
+jni = "0.21"
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true

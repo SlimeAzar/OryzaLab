@@ -3,6 +3,7 @@
 use boundless::{i18n::tx, tf};
 use crate::widgets::*;
 use boundless::datos::{Datos, Idioma};
+use crate::plataforma::compacto;
 use boundless::sav::{Ranura, Sav, BOLSILLOS};
 use eframe::egui::{self, RichText};
 
@@ -49,13 +50,14 @@ pub fn anadir(sav: &mut Sav, datos: &Datos, idioma: Idioma, objeto: u16, cantida
 
 pub fn mostrar(ui: &mut egui::Ui, sav: &mut Sav, datos: &Datos, idioma: Idioma, est: &mut EstadoMochila, mensaje: &mut Option<String>) {
     let n = datos.n(idioma);
+    let ancho = if compacto() { 150.0 } else { 240.0 };
     // Añadir rápido
     marco(ui, |ui| {
         ui.set_width(ui.available_width());
         titulo_seccion(ui, tx("Añadir objeto", "Add item"));
         ui.horizontal_wrapped(|ui| {
             icono_objeto(ui, est.nuevo_objeto, 28.0);
-            combo_objetos(ui, "nuevo_obj", &mut est.nuevo_objeto, &n.objetos, 240.0, &|i| i > 0 && !n.objetos[i].starts_with('?'));
+            combo_objetos(ui, "nuevo_obj", &mut est.nuevo_objeto, &n.objetos, ancho, &|i| i > 0 && !n.objetos[i].starts_with('?'));
             ui.label(RichText::new(tx("Cantidad", "Quantity")).color(TEXTO_SUAVE()));
             ui.add(egui::DragValue::new(&mut est.nueva_cantidad).clamp_existing_to_range(false).range(1..=999));
             if boton(ui, Glifo::Mas, tx("Añadir", "Add")).clicked() && est.nuevo_objeto != 0 {
@@ -66,7 +68,7 @@ pub fn mostrar(ui: &mut egui::Ui, sav: &mut Sav, datos: &Datos, idioma: Idioma, 
             ui.label(RichText::new(tx("Atajos:", "Shortcuts:")).small().color(TEXTO_SUAVE()));
             for (obj, cant) in [(50u16, 99u16), (1, 10), (23, 50), (28, 50)] {
                 let t = format!("{} x{cant}", Datos::nombre(&n.objetos, obj as usize));
-                if ui.small_button(t).clicked() {
+                if boton_chico(ui, t).clicked() {
                     *mensaje = Some(anadir(sav, datos, idioma, obj, cant));
                 }
             }
@@ -88,7 +90,7 @@ pub fn mostrar(ui: &mut egui::Ui, sav: &mut Sav, datos: &Datos, idioma: Idioma, 
             }
         }
     });
-    ui.horizontal(|ui| {
+    fila(ui, |ui| {
         ui.checkbox(&mut est.todos, tx("Permitir cualquier objeto en este bolsillo", "Allow any item in this pocket"));
         if ui.button(tx("Ordenar / quitar huecos", "Sort / remove gaps")).clicked() {
             compactar(&mut sav.mochila[est.bolsillo]);
@@ -108,14 +110,14 @@ pub fn mostrar(ui: &mut egui::Ui, sav: &mut Sav, datos: &Datos, idioma: Idioma, 
     let ultimo = sav.mochila[bi].iter().rposition(|r| r.objeto != 0).map(|x| x + 1).unwrap_or(0);
     let filas = (ultimo + 1).min(sav.mochila[bi].len());
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-        egui::Grid::new(("mochila", bi)).num_columns(5).striped(true).spacing([12.0, 6.0]).show(ui, |ui| {
+        egui::Grid::new(("mochila", bi)).num_columns(5).striped(true).min_col_width(if compacto() { 0.0 } else { ui.spacing().interact_size.x }).spacing([if compacto() { 6.0 } else { 12.0 }, 6.0]).show(ui, |ui| {
             for k in 0..filas {
                 let r = &mut sav.mochila[bi][k];
                 ui.label(RichText::new(format!("{:>3}", k + 1)).monospace().color(TEXTO_SUAVE()));
                 icono_objeto(ui, r.objeto, 28.0);
                 let incluir = |i: usize| i > 0 && !n.objetos[i].starts_with('?') && (todos || datos.bolsillo_de(i as u16) == tipo);
                 let mut o = r.objeto;
-                if combo_objetos(ui, ("ranura", bi, k), &mut o, &n.objetos, 240.0, &incluir) {
+                if combo_objetos(ui, ("ranura", bi, k), &mut o, &n.objetos, ancho, &incluir) {
                     r.objeto = o;
                     if r.cantidad == 0 {
                         r.cantidad = 1;

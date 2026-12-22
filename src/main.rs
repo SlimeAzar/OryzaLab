@@ -6,6 +6,7 @@ mod aleatorio;
 mod app;
 mod editor;
 mod mochila;
+mod plataforma;
 mod showdown;
 mod ventana_cpu;
 mod widgets;

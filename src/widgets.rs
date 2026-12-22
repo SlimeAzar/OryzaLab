@@ -1,6 +1,7 @@
 //! Piezas de interfaz reutilizables: tema azul oscuro, glifos dibujados
 //! (sin emojis), combos con búsqueda e iconos de Pokémon.
 
+use crate::plataforma::{compacto, movil};
 use boundless::i18n::tx;
 use boundless::datos::Datos;
 use eframe::egui::{self, pos2, vec2, Color32, CornerRadius, Pos2, Rect, Response, RichText, Sense, Shape, Stroke, TextureHandle, Vec2};
@@ -65,7 +66,7 @@ pub fn aplicar_tema(ctx: &egui::Context, claro: bool) {
     v.panel_fill = PANEL();
     v.window_fill = PANEL();
     v.extreme_bg_color = FONDO();
-    v.faint_bg_color = Color32::from_rgb(21, 32, 53);
+    v.faint_bg_color = if claro { Color32::from_rgb(230, 236, 247) } else { Color32::from_rgb(21, 32, 53) };
     v.code_bg_color = FONDO();
     v.selection.bg_fill = ACENTO_SUAVE();
     v.selection.stroke = Stroke::new(1.0, ACENTO());
@@ -104,6 +105,15 @@ pub fn aplicar_tema(ctx: &egui::Context, claro: bool) {
         s.text_styles.insert(TextStyle::Button, FontId::new(14.0, Proportional));
         s.text_styles.insert(TextStyle::Small, FontId::new(11.5, Proportional));
         s.text_styles.insert(TextStyle::Heading, FontId::new(19.0, Proportional));
+        // Con el dedo hace falta más sitio
+        if movil() {
+            s.spacing.interact_size = Vec2::new(46.0, 34.0);
+            s.spacing.button_padding = Vec2::new(12.0, 7.0);
+            s.spacing.icon_width = 20.0;
+            s.spacing.icon_width_inner = 12.0;
+            s.spacing.slider_width = 130.0;
+            s.text_styles.insert(TextStyle::Small, FontId::new(12.5, Proportional));
+        }
     });
 }
 
@@ -206,6 +216,12 @@ pub fn insignia_categoria(ui: &mut egui::Ui, cat: u8) {
 
 /// Etiqueta alineada a la derecha.
 pub fn etiqueta(ui: &mut egui::Ui, t: &str) {
+    if compacto() {
+        if !t.is_empty() {
+            ui.label(RichText::new(t).small().color(TEXTO_SUAVE()));
+        }
+        return;
+    }
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         ui.label(RichText::new(t).color(TEXTO_SUAVE()));
     });
@@ -256,11 +272,20 @@ pub enum Glifo {
 /// Símbolo de información (una «i» en un círculo) que muestra `texto` al
 /// pasar el ratón por encima.
 pub fn info(ui: &mut egui::Ui, texto: &str) -> egui::Response {
-    let (r, resp) = ui.allocate_exact_size(vec2(16.0, 16.0), egui::Sense::hover());
+    let tocar = movil();
+    let (lado, sentido) = if tocar { (28.0, egui::Sense::click()) } else { (16.0, egui::Sense::hover()) };
+    let (r, resp) = ui.allocate_exact_size(vec2(lado, lado), sentido);
     let color = if resp.hovered() { ui.visuals().strong_text_color() } else { ui.visuals().text_color() };
     let p = ui.painter();
     p.circle_stroke(r.center(), 7.0, egui::Stroke::new(1.3, color));
     p.text(r.center() + vec2(0.0, 0.5), egui::Align2::CENTER_CENTER, "i", egui::FontId::proportional(11.0), color);
+    if tocar {
+        egui::Popup::menu(&resp).show(|ui| {
+            ui.set_max_width(300.0);
+            ui.add(egui::Label::new(texto).wrap());
+        });
+        return resp;
+    }
     resp.on_hover_ui(|ui| {
         ui.set_max_width(340.0);
         ui.label(texto);
@@ -418,6 +443,11 @@ pub fn glifo(ui: &mut egui::Ui, g: Glifo, tam: f32, color: Color32) -> Response 
     resp
 }
 
+/// Botón pequeño (de tamaño normal en pantallas táctiles).
+pub fn boton_chico(ui: &mut egui::Ui, t: impl Into<String>) -> Response {
+    if movil() { ui.button(t.into()) } else { ui.small_button(t.into()) }
+}
+
 /// Botón con glifo dibujado y texto opcional.
 pub fn boton(ui: &mut egui::Ui, g: Glifo, texto: &str) -> Response {
     boton_color(ui, g, texto, GLIFO())
@@ -429,7 +459,8 @@ pub fn boton_color(ui: &mut egui::Ui, g: Glifo, texto: &str, color: Color32) -> 
     let gl = 14.0;
     let pad = vec2(9.0, 4.0);
     let ancho = pad.x * 2.0 + gl + if texto.is_empty() { 0.0 } else { 6.0 + galley.size().x };
-    let (rect, resp) = ui.allocate_exact_size(vec2(ancho, 26.0), Sense::click());
+    let alto = if movil() { 34.0 } else { 26.0 };
+    let (rect, resp) = ui.allocate_exact_size(vec2(ancho, alto), Sense::click());
     let vis = ui.style().interact(&resp);
     ui.painter().rect(rect, CornerRadius::same(5), vis.weak_bg_fill, vis.bg_stroke, egui::StrokeKind::Inside);
     let gr = Rect::from_min_size(pos2(rect.left() + pad.x, rect.center().y - gl / 2.0), Vec2::splat(gl));
@@ -438,6 +469,24 @@ pub fn boton_color(ui: &mut egui::Ui, g: Glifo, texto: &str, color: Color32) -> 
         ui.painter().galley(pos2(gr.right() + 6.0, rect.center().y - galley.size().y / 2.0), galley, color);
     }
     resp
+}
+
+/// Una fila; en pantallas estrechas pasa a la línea siguiente lo que no cabe.
+pub fn fila<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> egui::InnerResponse<R> {
+    if compacto() {
+        ui.horizontal_wrapped(add)
+    } else {
+        ui.horizontal(add)
+    }
+}
+
+/// Tablas anchas: en pantallas estrechas se desplazan de lado.
+pub fn ancha(ui: &mut egui::Ui, id: &str, add: impl FnOnce(&mut egui::Ui)) {
+    if compacto() {
+        egui::ScrollArea::horizontal().id_salt(id).auto_shrink([false, true]).show(ui, add);
+    } else {
+        add(ui);
+    }
 }
 
 /// Quita tildes y pasa a minúsculas para buscar.
@@ -503,7 +552,8 @@ fn combo_busqueda_ex(
             let primera = ui.data(|d| d.get_temp::<String>(fid)).is_none();
             let mut f: String = ui.data(|d| d.get_temp(fid)).unwrap_or_default();
             let te = ui.add(egui::TextEdit::singleline(&mut f).hint_text(tx("Buscar por nombre o número", "Search by name or number")).desired_width(ancho.max(220.0)));
-            if primera {
+            // En el teléfono el teclado taparía la lista
+            if primera && !movil() {
                 te.request_focus();
             }
             ui.data_mut(|d| d.insert_temp(fid, f.clone()));
@@ -513,7 +563,7 @@ fn combo_busqueda_ex(
                 .filter(|&i| incluir(i) || i == *valor as usize)
                 .filter(|&i| nf.is_empty() || num == Some(i) || normalizar(&lista[i]).contains(&nf))
                 .collect();
-            let alto = if iconos { 26.0 } else { ui.text_style_height(&egui::TextStyle::Body) + 4.0 };
+            let alto = if movil() { 34.0 } else if iconos { 26.0 } else { ui.text_style_height(&egui::TextStyle::Body) + 4.0 };
             // El id cambia con la búsqueda: la lista vuelve arriba al filtrar
             egui::ScrollArea::vertical()
                 .id_salt(("filas", nf.clone()))
@@ -573,13 +623,14 @@ pub fn combo_codigos(
             let primera = ui.data(|d| d.get_temp::<String>(fid)).is_none();
             let mut f: String = ui.data(|d| d.get_temp(fid)).unwrap_or_default();
             let te = ui.add(egui::TextEdit::singleline(&mut f).hint_text(tx("Buscar", "Search")).desired_width(ancho.max(220.0)));
-            if primera {
+            // En el teléfono el teclado taparía la lista
+            if primera && !movil() {
                 te.request_focus();
             }
             ui.data_mut(|d| d.insert_temp(fid, f.clone()));
             let nf = normalizar(f.trim());
             let filas: Vec<&(u16, String)> = opciones.iter().filter(|(c, n)| nf.is_empty() || normalizar(n).contains(&nf) || c.to_string() == nf).collect();
-            let alto = ui.text_style_height(&egui::TextStyle::Body) + 4.0;
+            let alto = if movil() { 34.0 } else { ui.text_style_height(&egui::TextStyle::Body) + 4.0 };
             egui::ScrollArea::vertical()
                 .id_salt(("filas", nf.clone()))
                 .max_height(300.0)

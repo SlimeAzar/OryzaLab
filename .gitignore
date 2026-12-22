@@ -11,3 +11,9 @@
 *.xdelta
 *.ips
 *.bps
+
+# Firma y APK de Android
+*.keystore
+*.jks
+*.apk
+/android/target
