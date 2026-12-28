@@ -125,9 +125,21 @@ impl Nds {
     }
 
     /// Fin de la zona que se lee en modo DS (lo de después es solo de DSi).
+    /// Puede quedar más allá del final del archivo si la ROM está recortada:
+    /// al escribir ahí se amplía (ver `poner`).
     fn limite_ntr(&self) -> usize {
+        const MAX: usize = 0x2000_0000; // 512 MB, la tarjeta más grande
         let v = u16le(&self.datos, 0x90) as usize;
-        if v != 0 { (v << 19).min(self.datos.len()) } else { self.datos.len() }
+        if v != 0 { (v << 19).min(MAX) } else { MAX }
+    }
+
+    /// Copia `d` en `o`, ampliando el archivo si se acaba antes.
+    fn poner(&mut self, o: usize, d: &[u8]) {
+        let fin = o + d.len();
+        if fin > self.datos.len() {
+            self.datos.resize(fin.next_multiple_of(0x200), 0xFF);
+        }
+        self.datos[o..fin].copy_from_slice(d);
     }
 
     /// Sustituye un archivo: en su sitio si cabe, si no en el primer hueco libre.
@@ -202,7 +214,7 @@ impl Nds {
                 *b = 0xFF;
             }
         }
-        self.datos[destino..destino + c.len()].copy_from_slice(&c);
+        self.poner(destino, &c);
         put32(&mut self.datos, 0x20, destino as u32);
         put32(&mut self.datos, 0x2C, c.len() as u32);
         let usado = (u32le(&self.datos, 0x80) as usize).max(destino + c.len());
@@ -257,7 +269,7 @@ impl Nds {
             }
             sitio
         };
-        self.datos[destino..destino + tam].copy_from_slice(nuevo);
+        self.poner(destino, nuevo);
         put32(&mut self.datos, self.fat + id * 8, destino as u32);
         put32(&mut self.datos, self.fat + id * 8 + 4, (destino + tam) as u32);
         let usado = (u32le(&self.datos, 0x80) as usize).max(destino + tam);
